@@ -180,7 +180,8 @@ async def _run(args) -> dict:
                 for row in baseline_rows if row["query_id"] in selected_ids}
     if baseline.keys() != selected_ids:
         raise ValueError("BM25 rankings do not cover the exact selected query IDs")
-    policy = SearchPolicy((2, 10), args.max_request_bytes, 5000, 100, multidoc2dial=True)
+    policy = SearchPolicy((2, 10), args.max_request_bytes, 5000, 100, multidoc2dial=True,
+                          max_choice_request_bytes=args.max_choice_request_bytes)
     args.output.mkdir(parents=True, mode=0o700)
     code_paths = ["retrieve.py", "judge.py", "dialogue.py", "pilot.py", "evaluate.py", "multidoc2dial.py", "benchmark.py", "data.py"]
     code_hashes = {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in code_paths}
@@ -220,13 +221,15 @@ def main(argv=None) -> int:
     parser.add_argument("--split", choices=("train", "validation"), default="train")
     parser.add_argument("--max-cost-usd", type=float)
     parser.add_argument("--max-request-bytes", type=int)
+    parser.add_argument("--max-choice-request-bytes", type=int, help="Choice ceiling; defaults to the binary ceiling")
     parser.add_argument("--max-queries", type=int, default=0, help="Truncate to a cost smoke test; zero uses complete selected dialogues")
     args = parser.parse_args(argv)
     if not args.live:
         print("Live pilot disabled. Supply --live and an approved spending threshold to run inference.")
         return 0
     if (not args.artifacts or not args.output or args.max_cost_usd is None or not math.isfinite(args.max_cost_usd)
-            or args.max_cost_usd <= 0 or not args.max_request_bytes or args.max_request_bytes < 1 or args.max_queries < 0):
+            or args.max_cost_usd <= 0 or not args.max_request_bytes or args.max_request_bytes < 1 or args.max_queries < 0
+            or args.max_choice_request_bytes is not None and args.max_choice_request_bytes < 1):
         parser.error("Live runs require artifact/output paths, a positive finite spending threshold, positive request bytes, and nonnegative max queries")
     report = asyncio.run(_run(args))
     print(json.dumps(report, indent=2))

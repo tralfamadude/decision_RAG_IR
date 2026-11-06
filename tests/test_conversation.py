@@ -156,6 +156,23 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(caught.exception.stages[-1].kind, "choice")
             self.assertTrue(all(kind == "binary" for kind, _, _ in judge.calls))
 
+    async def test_separate_choice_ceiling_keeps_binary_batches_small_and_all_text_intact(self):
+        nodes = [Node(f"flat{n}", None, "passage", "Evidence", n,
+                      text="x" * 1500, source_id=f"original-{n}") for n in range(2)]
+        publish_corpus(self.root, "flat", nodes)
+        policy = SearchPolicy((), 3000, 100, 20, choice_size=20, max_choice_request_bytes=5000)
+        judge = ConversationJudge()
+        with open_corpus(self.root, "flat") as corpus:
+            result = await search(corpus, Query("q", "flat", "query", 2), judge, policy)
+        self.assertEqual(len(result.results), 2)
+        self.assertTrue(all(batch.request_bytes <= 3000 for batch in result.stages[0].batches))
+        choice = result.stages[-1].batches[0]
+        self.assertGreater(choice.request_bytes, 3000)
+        self.assertLessEqual(choice.request_bytes, 5000)
+        self.assertEqual([c["text"] for c in judge.calls[-1][1]["candidates"]], ["x" * 1500] * 2)
+        with self.assertRaises(ValueError):
+            replace(policy, max_choice_request_bytes=0)
+
 
 if __name__ == "__main__":
     unittest.main()

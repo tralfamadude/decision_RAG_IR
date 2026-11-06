@@ -26,6 +26,7 @@ class SearchPolicy:
     max_concurrency: int = 4
     choice_size: int = 0
     multidoc2dial: bool = False
+    max_choice_request_bytes: int | None = None
 
     def __post_init__(self):
         """Reject invalid budgets before retrieval can incur provider work."""
@@ -35,6 +36,9 @@ class SearchPolicy:
                   self.max_calls, self.max_concurrency)
         if any(type(value) is not int or value < 1 for value in values):
             raise ValueError("Search budgets and concurrency must be positive integers")
+        if self.max_choice_request_bytes is not None and (
+                type(self.max_choice_request_bytes) is not int or self.max_choice_request_bytes < 1):
+            raise ValueError("max_choice_request_bytes must be a positive integer or None")
         if type(self.choice_size) is not int or not 0 <= self.choice_size <= SHORTLIST_SIZE:
             raise ValueError("choice_size must be between 0 and 20")
         if type(self.multidoc2dial) is not bool:
@@ -274,7 +278,8 @@ async def search(corpus: Corpus, query: Query, judge: OpenRouterJudge, policy: S
                          "candidates": [_candidate_context(corpus, node) for node in candidates], **_history_fields(context)}
                 options = {node.node_id: f"Evidence passage {node.node_id}" for node in candidates}
                 batch = _Batch(tuple(candidates), state, options, request_bytes(state, choice_questions(options)))
-                if len(batch.wire) > policy.max_request_bytes or calls + 1 > policy.max_calls:
+                choice_limit = policy.max_choice_request_bytes or policy.max_request_bytes
+                if len(batch.wire) > choice_limit or calls + 1 > policy.max_calls:
                     raise RetrievalError("Choice shortlist exceeds the request byte or call budget; it cannot be split.",
                                          stages=(*stages, StageTrace(choice_ids, (), (), "choice")))
                 try:
