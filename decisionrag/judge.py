@@ -33,6 +33,14 @@ def request_bytes(state, questions: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
+def choice_questions(options: Mapping[str, str]) -> dict:
+    """Share the complete choice envelope between sizing and transport."""
+    return {"selection": {
+        "type": "choice", "instructions": "Which candidate provides the most relevant evidence for the query?",
+        "criteria": {key: f"Candidate {key}: {description}" for key, description in options.items()},
+    }}
+
+
 @dataclass(frozen=True)
 class Usage:
     input_tokens: int
@@ -204,14 +212,11 @@ class OpenRouterJudge:
         return await self._request(state, binary_questions(questions))
 
     async def judge_choice(self, state, options: Mapping[str, str]) -> DecisionResult:
+        """Compare every supplied option in one competitive distribution."""
         self._validate_inputs(state, options)
         if not 2 <= len(options) <= 255:
             raise ValueError("Choice requires between 2 and 255 options")
-        serialized = {"selection": {
-            "type": "choice", "instructions": "Which candidate provides the most relevant evidence for the query?",
-            "criteria": {key: f"Candidate {key}: {description}" for key, description in options.items()},
-        }}
-        return await self._request(state, serialized)
+        return await self._request(state, choice_questions(options))
 
     def _probabilities(self, body: dict, questions: dict) -> dict[str, float]:
         answers = body.get("answers")

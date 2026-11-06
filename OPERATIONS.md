@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1–M3 implemented, revised 2026-11-05. The source checkout includes data/import, SQLite snapshots, metrics, the asynchronous OpenRouter Decisions adapter, and a binary retrieval navigator. Mocked tests and M2's two-request live contract check passed. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. Choice reranking, dialogue adaptation, the HTTP service, operator ingestion CLI, and Docker packaging remain planned.
+Status: M1–M3 and M4's offline implementation/preparation are implemented, revised 2026-11-06. Choice reranking, explicit conversation sessions, MultiDoc2Dial preparation, BM25 evaluation, and an opt-in live comparison runner are available. M4 live evaluation remains pending separate spending approval. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
 
 ## Development environment
 
@@ -28,7 +28,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-All 67 tests pass, including 15 M3 navigator tests. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live-check command. `requirements.txt` pins the direct and resolved runtime dependencies; M3 adds no dependencies.
+All 90 tests pass. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live commands. `requirements.txt` pins the direct and resolved runtime dependencies; M3/M4 add no dependencies.
 
 Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -46,7 +46,7 @@ The normalized JSONL import contract is one document object per line, encoded as
 {"source_id":"membership","title":"Membership cards","source_locator":"fixture://membership","passages":[{"source_id":"replacement","text":"Request a replacement at the membership desk.","source_locator":"fixture://membership#replacement","section_path":["Replacement"]}]}
 ```
 
-The importer creates document → passage nodes. Dataset adapters can add category levels using the same parent-linked `Node` records. Current validation requires uniform leaf depth, unique IDs, connected acyclic trees, nonempty evidence, and resolvable document provenance. Import and publication retain full text; provider request-fit checks and corpus-specific size limits are still pending with M2/M3. Do not interpret a validated M1 snapshot as proof that every passage fits the model.
+The normalized importer creates document → passage nodes; the MultiDoc2Dial adapter adds category levels using the same parent-linked records. Current validation requires uniform leaf depth, unique IDs, connected acyclic trees, nonempty evidence, and resolvable document provenance. Import/publication retain full text. Retrieval enforces serialized byte fit; a validated snapshot is not proof that every passage fits the provider's token limits.
 
 The following source-checkout example runs without inference and uses an automatically removed temporary corpus:
 
@@ -80,13 +80,13 @@ For an actual import, open the input path with `encoding="utf-8"`, pass the stre
 
 ## Binary retrieval from a source checkout
 
-Call `await decisionrag.retrieve.search(corpus, query, judge, policy)` with a captured `open_corpus` reader and an `OpenRouterJudge` sharing the caller-owned HTTP client. A `SearchPolicy` requires `branch_budgets` (one positive integer per non-leaf depth), `max_request_bytes`, `max_stage_candidates`, and `max_calls`. `max_concurrency` defaults to four per query. For a document → passage tree, use a one-element branch tuple; for center → page → passage, use two. Flat evidence uses an empty tuple. M3 uses ordinary global top-N branching; the paper's conditional center routing and recent-page behavior remain dataset-specific M4 work.
+Call `await decisionrag.retrieve.search(corpus, query, judge, policy)` with a captured `open_corpus` reader and an `OpenRouterJudge` sharing the caller-owned HTTP client. A `SearchPolicy` requires `branch_budgets` (one positive integer per non-leaf depth), `max_request_bytes`, `max_stage_candidates`, and `max_calls`. `max_concurrency` defaults to four per query. For a document → passage tree, use a one-element branch tuple; for center → page → passage, use two. Flat evidence uses an empty tuple. Ordinary searches use global top-N branching. The explicit `multidoc2dial=True` policy adds the reference conditional center routing and page memory described below.
 
 These settings are owned by the application/operator. `max_request_bytes` measures the complete UTF-8 envelope, including questions, repeated labels, query, candidates, and source context. It is not a tokenizer or a guarantee of provider acceptance. No production byte threshold is supplied. An individual oversized node requires an explicit ingestion/packing decision; stored text is never truncated. Complete stage packing and candidate/call checks happen before that stage's inference. A mismatch between branch depth and the policy fails when that frontier is reached; earlier stage calls may already have completed.
 
 `max_calls` counts logical judge calls across the query. The adapter's bounded retries can produce additional HTTP attempts, which remain in batch trace metadata. This limit is not a dollar cap. Production admission, process-wide upstream concurrency, and whole-search deadlines are M5 work. Keep any new live run within a separately approved spending budget and OpenRouter key limit.
 
-`SearchResult.results` contains explicit ranks, original `Node` evidence, optional original `Document` metadata, independent binary probabilities, response IDs, and request-context hashes. All results use the supplied reader's revision. The binary shortlist always contains up to twenty candidates before applying `top_k` (1–20). Ancestor probabilities are not multiplied into leaf scores. Score ties use node IDs; expansion and request presentation retain source order. No binary-score threshold silently removes low-scoring results.
+`SearchResult.results` contains explicit ranks, original evidence/document metadata, independent binary probabilities, response IDs, and request-context hashes. All results use the captured revision. The binary shortlist contains up to twenty candidates before `top_k` (1–20). Set `choice_size` to 2–20 to rerank that prefix in one request, or 0 to disable it (1 also results in no choice call). Choice probabilities, request IDs, and hashes have separate fields; the binary tail retains its order. A choice shortlist that exceeds byte/call limits fails explicitly, never splits or truncates. Ancestor scores are not multiplied into leaf scores. Ties use node IDs; request presentation retains source order.
 
 `SearchResult.stages` holds ordered candidate IDs, batches, and globally retained IDs. Each batch has a SHA-256 hash and byte count for the exact serialized request plus the adapter's result/attempt records. An upstream failure raises `RetrievalError` with partial stage diagnostics and the original `JudgeError` as its cause; it never returns a partial successful ranking. Sibling work is cancelled and drained, and caller cancellation propagates. Inspect failed/cancelled attempts before declaring spend, since their billing may be unknown.
 
@@ -129,6 +129,43 @@ PY
 ```
 
 Relevant OWASP concerns are prompt injection through untrusted corpus text, resource exhaustion, and disclosure of private evidence/traces. Candidate content is presented as source data and byte/candidate/call limits are enforced; these do not prove resistance to prompt injection or provide HTTP authorization. Keep detailed results/traces protected, and apply the later service's authentication, admission controls, and global budgets before exposing retrieval over the network.
+
+## MultiDoc2Dial preparation and comparison
+
+The local archive is pinned by SHA-256 in `decisionrag.benchmark` and [the source snapshot record](docs/references/multidoc2dial-snapshot.json). Obtain it from the recorded HTTPS URL and place it at `data/raw/multidoc2dial/multidoc2dial.zip`. Keep its source README, attribution, and Apache-2.0 terms; the upstream license is retained at `docs/references/licenses/multidoc2dial-LICENSE`. Preparation reads known ZIP members directly and executes no downloaded dataset code. It checks exact span slices, source mappings, the 488/413/4,110 document/page/passage counts, and the 4,201 validation targets before inference can be considered.
+
+From the repository root, use a new output directory:
+
+```bash
+conda activate decision_RAG_IR
+python -m decisionrag.benchmark --archive data/raw/multidoc2dial/multidoc2dial.zip --output runs/m4-bm25-final-2026-11-06
+```
+
+The command is offline and never loads `.env`. It freezes complete-dialogue samples with seed `20261103`: 12 training dialogues/70 queries and 40 validation dialogues/255 queries for this snapshot. It publishes a local corpus revision and writes separate query and qrel files, original-span mappings, rankings, metrics, counts, source/code/environment hashes, selected IDs, and deviations. Existing artifacts are not overwritten; choose a new directory for another run.
+
+The completed baseline report is `runs/m4-bm25-final-2026-11-06/bm25-report.json`. Recall@1/5/10 was 15.71/45.71/60.00% on the training sample and 22.75/44.71/58.43% on validation, with no failures or unresolved labels. This is the project's exact-ID BM25 baseline, not a reproduction of a published BM25 score. It uses complete source passages with title/heading metadata, Unicode word tokens, case folding, positive RSJ IDF, `k1=1.2`, `b=0.75`, and exact document lengths. The formula has a hand-calculated regression check. Auxiliary nDCG is emitted by the local metric function; external evaluator cross-checking remains on the backlog.
+
+Conversational navigation uses `RetrievalContext(history=..., recent_pages=...)` explicitly. The core bounds history to five preceding utterances plus the current query. `DialogueQuery` contains no current answer, references, or labels. Create a new `DialogueSession(dialogue_id, corpus_revision)` for each dialogue and configuration, and process turns sequentially. With `multidoc2dial=True` and `branch_budgets=(2, 10)`, retain the leading center, its runner-up when the leader is below 0.8, and the most recent page's center. Page context lists the two distinct memory page IDs; leaf scoring unions selected-page passages with both memory pages and deduplicates IDs. Only completed retrieval moves its winning page to the front. History-only policies leave page memory disabled. Service endpoints remain stateless until an explicit conversational API is added later.
+
+The live comparison command is disabled unless `--live` is explicit:
+
+```bash
+python -m decisionrag.pilot
+```
+
+After separate spending approval, a proposed training smoke command is:
+
+```bash
+python -m decisionrag.pilot --live --artifacts runs/m4-bm25-final-2026-11-06 --output runs/m4-smoke-2026-11-06 --split train --max-queries 10 --max-request-bytes 64000 --max-cost-usd 0.10
+```
+
+This proposed smoke uses the full corpus and runs the same ten training queries with binary-only and twenty-option choice policies, with separate dialogue memory. The byte ceiling is an initial experiment setting, not a verified token limit. Truncating to ten queries makes this a smoke check, not the full dialogue pilot. Omit `--max-queries` only after approving a full run; use `--split validation` after freezing development configuration. Each invocation needs a new output directory. Live HTTP may require normal sandbox escalation; offline tests remain inside the sandbox.
+
+The pilot records its manifest before inference, disables adapter retries, and checks shared reported spend before every binary/choice batch. It stops on retrieval/authentication/model errors or unknown billing. Concurrent/in-flight requests can still exceed the threshold; OpenRouter key limits remain the billing backstop. JSONL rows are flushed per attempted query, preserving failures, model/request metadata, request hashes, separate scores, pruning coverage, and measured latency including waits. Failed queries remain in labeled denominators; unattempted queries are listed separately. A comparison is marked incomplete if either configuration stops early. Unknown costs remain unknown; known reported cost is a lower bound in that case.
+
+Complete comparisons include Recall@1/5/10 differences for choice versus binary and each versus BM25, with 95% percentile intervals from 2,000 paired bootstrap draws resampling whole dialogues (seed `20261103`). Failed queries contribute zero recall. Incomplete runs do not emit paired intervals. The runner loads and verifies the matching BM25 query IDs before inference and reports BM25 on the exact selected smoke/pilot subset, so a ten-query navigation smoke is never compared to the entire 70-query baseline. A tiny training smoke only establishes fit/cost behavior; the full report and comparative error analysis are still required for the architecture experiment.
+
+Relevant OWASP risks here are supply-chain/unsafe deserialization and information disclosure. The pipeline verifies the dataset archive, reads only fixed members without extracting archive paths, executes no dataset loaders, keeps qrels out of retrieval inputs, and stores detailed run artifacts in ignored operator-controlled directories. The code and data retain their separate license terms.
 
 ## Server deployment
 

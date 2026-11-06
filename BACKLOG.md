@@ -1,6 +1,6 @@
 # Backlog
 
-Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.md](DESIGN.md) for proposed contracts and acceptance checks. Benchmarks validate the same core used by the service.
+Updated: 2026-11-06. Target: a runnable server-side search engine. See [DESIGN.md](DESIGN.md) for proposed contracts and acceptance checks. Benchmarks validate the same core used by the service.
 
 ## Decisions
 
@@ -16,12 +16,14 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 
 ## Implementation order
 
-- All 67 offline tests pass in `decision_RAG_IR` inside the sandbox, including 15 M3 navigator tests. M2's live binary/choice contract checks passed on 2026-11-05 under an approved USD 0.01 threshold, with reported cost USD 0.000033684. M3 used only fake judges and mocked HTTP. Next: M4 dialogue isolation, choice reranking, dataset preparation, and the BM25 comparison.
+- All 90 offline tests pass in `decision_RAG_IR` inside the sandbox. M4's conversation/choice implementation, pinned MultiDoc2Dial preparation, and paired dialogue bootstrap reporting are ready. The frozen BM25 pilot completed without failures on 70 training and 255 validation queries. Next: separately approved live navigation smoke test, followed by the full choice-on/off comparison and error analysis.
 - [x] M1: Red/green tests for canonical data, evidence mapping, SQLite snapshot publication/reload, manifests, and evaluation metrics.
 - [x] M2 offline: Red/green tests for OpenRouter Decisions serialization, typed response validation, bounded retries/deadlines, cancellation, model identity, and safe credential loading. Provide `.env.example` and an opt-in synthetic contract command.
 - [x] M2 live: Synthetic binary and choice requests passed with `typesafe/jev-1.13-20260917` through TypeSafe, including response IDs and usage/cost reporting. Local report: `runs/m2-contract-2026-11-05/report.json`. Production quotas and effective request/token limits remain unverified.
 - [x] M3: Red/green tests for batch coverage, global budgets, pruning, context identity, and result ranks; implement binary navigation with bounded workers, complete stage preflight, source-preserving results, and protected stage traces. Choice reranking remains in M4.
-- [ ] M4: Verify dialogue isolation, history boundaries, recent-page state, and choice reranking; validate MultiDoc2Dial preparation and run the small BM25 comparison.
+- [x] M4 offline: Verify dialogue isolation, six-turn boundaries, conditional center routing, distinct two-page memory, failure-safe memory updates, and single-request choice reranking with separate scores/provenance.
+- [x] M4 preparation/BM25: Pin and validate MultiDoc2Dial source snapshots, original span mappings, reference counts and target filtering; freeze 12/40 complete-dialogue samples and run BM25 over the full corpus. Local artifacts: `runs/m4-bm25-final-2026-11-06/`.
+- [ ] M4 live comparison: Agree a new budget, run the training cost/fit smoke check, then the frozen binary/choice pilot against the same BM25 query IDs. The runner preserves failures, pruning/usage/latency diagnostics, deviations, and paired dialogue-level intervals; complete the live report and error analysis before considering the architecture experiment complete.
 - [ ] M5: Red/green tests for authenticated search/health endpoints, core/API equivalence, process-wide upstream limits, deadlines, and cancellation; implement the HTTP service.
 - [ ] M6: Verify ingestion/publication while serving, revision consistency, update/delete visibility, and restart persistence; provide Docker packaging and operating instructions for one Linux server.
 - [ ] Include `LICENSE` in source/image artifacts and set package metadata to MIT; retain third-party notices and exclude credentials, downloaded corpora, and private traces from releases.
@@ -32,8 +34,8 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 ## Evidence still needed
 
 - [x] Verify the `.env` OpenRouter key authenticates: `GET /api/v1/key` returned HTTP 200 on 2026-11-05; expiry 2027-03-30 and a configured key spending limit were reported. This does not establish Jev inference access or available credits.
-- [ ] Pin original dataset revisions, checksums, and applicable source terms.
-- [ ] Verify the exact MultiDoc2Dial page merging and passage segmentation against reference counts and source IDs.
+- [x] Pin MultiDoc2Dial archive checksum, upstream preprocessing commit, official loader revision, and Apache-2.0 source terms in `docs/references/multidoc2dial-snapshot.json`; retain the upstream license. Other datasets remain deferred.
+- [x] Verify MultiDoc2Dial merging and grouping: 488 documents → 413 pages → 4,110 passages; validate all 35,659 original span slices and mappings, plus 21,451 training/4,201 validation qrels. Exact raw passage slices replace upstream whitespace-normalized, heading-prefixed strings; record this deliberate text representation deviation.
 - [ ] Cross-check nDCG numerically with a trusted evaluator before benchmark reporting. M1 uses hand-calculated binary/graded fixtures and the linear-gain convention checked against NIST `trec_eval`.
 - [x] Document M3's serialized UTF-8 byte ceiling and its limitations: full request envelopes are measured exactly, but byte fit is not verified token fit. Oversized candidates fail without truncation.
 - [ ] Establish a compatible Jev token counter or provider count facility and measure effective request limits before larger live runs. Production packing values are not selected yet.

@@ -36,3 +36,19 @@ class RelevanceLabel:
     query_id: str
     evidence_id: str
     grade: int
+
+
+@dataclass(frozen=True)
+class ConversationTurn:
+    """An observed utterance without grounding annotations."""
+
+    role: str
+    text: str
+
+
+@dataclass(frozen=True)
+class RetrievalContext:
+    """Explicit prior utterances and system-retrieved page memory."""
+
+    history: tuple[ConversationTurn, ...] = ()
+    recent_pages: tuple[str, ...] = ()

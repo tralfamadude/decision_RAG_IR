@@ -1,0 +1,35 @@
+{
+  "verified_on": "2026-11-06",
+  "dataset_card": "https://huggingface.co/datasets/IBM/multidoc2dial",
+  "license": "Apache-2.0",
+  "archive": {
+    "url": "https://doc2dial.github.io/multidoc2dial/file/multidoc2dial.zip",
+    "sha256": "f0c034c249663d7b3cb08b19cf2cc2c3d101372485be982621d4711931a1ce00",
+    "bytes": 6868509
+  },
+  "preprocessing_reference": {
+    "commit": "2456a5609b447e1a12b716f4d658728f346f3041",
+    "path": "scripts/data_preprocessor.py",
+    "sha256": "1fda2947e45d15c52648eab37ce93a9cac473c4cafcecac9a4529ad10ff6d829"
+  },
+  "official_loader_reference": {
+    "revision": "1108a969d076f04c7367f0c2427d1c5d6d6bdaa0",
+    "url": "https://huggingface.co/datasets/ibm/multidoc2dial/resolve/1108a969d076f04c7367f0c2427d1c5d6d6bdaa0/multidoc2dial.py",
+    "sha256": "92b1015d385f3510c738323f0fbde5317d7804147e913ffdc46344797efefaf5"
+  },
+  "validated_counts": {
+    "centers": 4,
+    "source_documents": 488,
+    "merged_pages": 413,
+    "structure_passages": 4110,
+    "training_queries": 21451,
+    "validation_queries": 4201,
+    "validated_original_spans": 35659,
+    "untitled_passages_using_document_description": 57
+  },
+  "deviations": [
+    "Stored passage text uses exact contiguous source slices rather than upstream heading-prefixed normalized strings.",
+    "Source headings and document titles remain separate context metadata.",
+    "Observed history is chronological, with five prior turns and the current user query."
+  ]
+}
