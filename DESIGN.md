@@ -1,6 +1,6 @@
 # DecisionRAG implementation design
 
-Status: M1 data/import, immutable SQLite snapshots, manifests, and metric functions implemented and tested on 2026-11-05. The provider adapter, navigator, benchmarks, and service remain planned. No paid inference has run.
+Status: M1 and M2 implemented and tested on 2026-11-05, including a successful two-request live OpenRouter contract check. Returned model: `typesafe/jev-1.13-20260917`; reported cost: USD 0.000033684. The navigator, benchmarks, and service remain planned; production quotas and effective request/token limits are not yet verified.
 
 Build a server-side search engine that navigates document hierarchies using Jev through OpenRouter and returns ranked source passages. Ingest documents, persist a searchable hierarchy, and expose a query API. A small MultiDoc2Dial experiment checks architectural fidelity and establishes a regression baseline; reproducing the entire paper is not a prerequisite for the service.
 

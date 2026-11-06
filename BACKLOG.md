@@ -16,9 +16,10 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 
 ## Implementation order
 
-- M1's 23 tests in `tests/test_store.py`, `tests/test_ingest.py`, and `tests/test_evaluate.py` passed after an initial red run failed to import the missing implementation. Host Python runs in `decision_RAG_IR` through Safe Chain. Next: M2's mocked provider contract, followed by a separately budgeted live check.
+- All 52 offline tests pass in `decision_RAG_IR` inside the sandbox. M2's live binary/choice contract checks passed on 2026-11-05 under an approved USD 0.01 threshold, with reported cost USD 0.000033684. Package installs use Safe Chain outside the sandbox; ordinary Python tests run inside it. Next: M3's fake-judge navigator tests and implementation.
 - [x] M1: Red/green tests for canonical data, evidence mapping, SQLite snapshot publication/reload, manifests, and evaluation metrics.
-- [ ] M2: Red/green tests for OpenRouter Decisions serialization, typed response validation, and bounded retries; then a synthetic live contract check.
+- [x] M2 offline: Red/green tests for OpenRouter Decisions serialization, typed response validation, bounded retries/deadlines, cancellation, model identity, and safe credential loading. Provide `.env.example` and an opt-in synthetic contract command.
+- [x] M2 live: Synthetic binary and choice requests passed with `typesafe/jev-1.13-20260917` through TypeSafe, including response IDs and usage/cost reporting. Local report: `runs/m2-contract-2026-11-05/report.json`. Production quotas and effective request/token limits remain unverified.
 - [ ] M3: Red/green tests for batch coverage, global budgets, pruning, context identity, and result ranks; implement the navigator.
 - [ ] M4: Verify dialogue isolation, history boundaries, recent-page state, and choice reranking; validate MultiDoc2Dial preparation and run the small BM25 comparison.
 - [ ] M5: Red/green tests for authenticated search/health endpoints, core/API equivalence, process-wide upstream limits, deadlines, and cancellation; implement the HTTP service.
@@ -30,6 +31,7 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 
 ## Evidence still needed
 
+- [x] Verify the `.env` OpenRouter key authenticates: `GET /api/v1/key` returned HTTP 200 on 2026-11-05; expiry 2027-03-30 and a configured key spending limit were reported. This does not establish Jev inference access or available credits.
 - [ ] Pin original dataset revisions, checksums, and applicable source terms.
 - [ ] Verify the exact MultiDoc2Dial page merging and passage segmentation against reference counts and source IDs.
 - [ ] Cross-check nDCG numerically with a trusted evaluator before benchmark reporting. M1 uses hand-calculated binary/graded fixtures and the linear-gain convention checked against NIST `trec_eval`.
@@ -37,7 +39,7 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 - [ ] Confirm whether OpenRouter exposes the upstream extended-context capability; the initial design does not depend on it.
 - [x] Inspect the project's conda environment and safe-chain wrappers before installing dependencies.
 - [x] Rename the obsolete conda environment to `decision_RAG_IR`, preserving Python 3.12.16; verify the old environment directory is gone.
-- [x] Run the tests through Safe Chain's Python wrapper with approved sandbox escalation for its local proxy listener. Sandboxed execution still returns `listen EPERM` on `127.0.0.1`; use the normal approval mechanism, not a wrapper bypass.
+- [x] Confirm the execution split: Safe Chain dependency installs outside the sandbox and activated project Python tests inside it. The user clarified that the Safe Chain container requirement concerns the application Docker container, not Codex's sandbox.
 - [ ] Restore permitted Docker daemon access for container validation. Current session receives permission denied for `/Users/peb/.docker/run/docker.sock`.
 - [x] Confirm the local versioned paper file exists as `2610.35868v1.pdf` (provided in the workspace after the earlier download failure).
 

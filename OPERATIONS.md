@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1 implemented, revised 2026-11-05. The data/import, SQLite snapshot, and metric modules run from the source checkout with Python 3.12 and no third-party runtime dependencies. The target remains an MIT-licensed server-side search engine using Jev through OpenRouter, serving one trusted application over a shared corpus in Docker on one Linux server. Provider integration, retrieval, the HTTP service, operator CLI, and Docker packaging remain planned; their procedures below are deployment guidance rather than working commands.
+Status: M1 and M2 implemented, revised 2026-11-05. The source checkout includes data/import, SQLite snapshots, metrics, and an asynchronous OpenRouter Decisions adapter. Mocked tests and the two-request live contract check passed. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. Retrieval, the HTTP service, operator ingestion CLI, and Docker packaging remain planned.
 
 ## Development environment
 
@@ -11,14 +11,26 @@ Initial host setup, run from a terminal authorized to manage the conda installat
 ```bash
 conda create -n decision_RAG_IR python=3.12.16 -y
 conda activate decision_RAG_IR
-aikido-python --version
+python --version
 ```
 
-Only run `conda create` if the environment is absent. From the repository root, activate the environment and run `aikido-python -m unittest discover -s tests -v`. All 23 standard-library tests pass; the initial red run failed because the package did not yet exist. No dependency installation is required for M1.
+Only run `conda create` if the environment is absent. Install M2's pinned HTTPX and dotenv dependencies through Safe Chain into the activated project environment:
 
-Safe Chain requires a local proxy listener. This workspace's sandbox denies that listener with `listen EPERM` on `127.0.0.1`; the tests succeed through the normal approved escalation mechanism. A wrapper permission failure is an environment failure, not a red test result. Keep using the wrapper; do not disable its checks to work around sandbox permissions.
+```bash
+conda activate decision_RAG_IR
+aikido-python -m pip install -r requirements.txt
+```
 
-Use the installed safe-chain wrappers for supported package and Python commands, including ad hoc commands and future containers. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Verify the active wrappers after conda activation. Record exact package versions and model revisions in the implementation's lock/manifest files.
+The user clarified that Safe Chain's container requirement applies to the application's Docker container, not Codex's execution sandbox. Package installation uses Safe Chain outside the sandbox when required; tests use the activated environment's regular Python inside the sandbox. Safe Chain's Python wrapper cannot start in this sandbox because its local proxy listener receives `listen EPERM` on `127.0.0.1`. No wrapper bypass is needed for the authorized test workflow.
+
+```bash
+conda activate decision_RAG_IR
+python -m unittest discover -s tests -v
+```
+
+All 52 tests pass, including 29 M2/configuration/contract-command tests. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded the M1/M2 implementations and the live-check command. `requirements.txt` pins the direct and resolved runtime dependencies; M1 alone still uses only the standard library.
+
+Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
 Write UTF-8 files with LF line endings. Keep code changes unstaged and uncommitted until explicitly requested.
 
@@ -40,7 +52,7 @@ The following source-checkout example runs without inference and uses an automat
 
 ```bash
 conda activate decision_RAG_IR
-aikido-python - <<'PY'
+python - <<'PY'
 import io
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -96,7 +108,42 @@ Relevant OWASP risks for M1 are injection and broken access control: SQL stateme
 
 ## OpenRouter
 
-Read `OPENROUTER_API_KEY` from the environment; never put its value in project files, request traces, or shell history. The adapter targets `https://openrouter.ai/api/alpha/decisions` with requested model `typesafe/jev-1.13`. Record the returned model/provider and response ID for every request. No credentials were inspected for this design.
+Copy `.env.example` to `.env` and fill in `OPENROUTER_API_KEY` locally. `.env` and `.env.*` are ignored by Git, with `.env.example` explicitly included. Keep the actual key out of tracked files, request traces, and shell history. On a new setup:
+
+```bash
+cp -n .env.example .env
+chmod 600 .env
+```
+
+`load_api_key()` reads only the explicit `.env` path in the working directory (or a path supplied by the operator). An exported `OPENROUTER_API_KEY` takes precedence. Parsing does not execute shell commands, expand variables, search parent directories, or modify the process environment. A blank key produces a configuration error before HTTP. Run the documented commands from the repository root.
+
+The adapter targets the fixed HTTPS endpoint `https://openrouter.ai/api/alpha/decisions` and model `typesafe/jev-1.13`, with provider fallbacks and redirects disabled. Binary requests identify candidates in question instructions; choice requests include all options in a single criteria map. The caller supplies state containing those candidates. See the [OpenRouter Decisions contract](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request).
+
+Application code supplies a shared `httpx.AsyncClient` to `OpenRouterJudge(client, api_key)` and owns its lifetime. Call `await judge.judge_binary(state, questions)` or `await judge.judge_choice(state, options)`, where the mapping keys are candidate IDs and values are question instructions or option descriptions. Each result contains probabilities, returned model/provider, response ID, typed usage, and per-attempt metadata. Binary probabilities remain independent; choice probabilities must sum to one within absolute tolerance `1e-6`. Duplicate JSON keys, missing/extra answers, incorrect types, invalid probabilities, and malformed usage fail explicitly. Missing cost is `None`, never zero. Response ID/provider are optional in the published API schema; the adapter preserves absent values as `None`, while the live verification requires them for tracing.
+
+The first fully validated response binds the judge instance to the returned model ID, accepting the requested alias or its dated revision. A different model or subsequent revision change raises `ModelChanged`; the run caller must stop and preserve its partial report. The adapter does not silently switch models.
+
+Default limits are three attempts, 30 seconds per attempt, and 60 seconds total for HTTP and backoff. These are initial adapter defaults, not measured production capacity. Retryable status codes are 408, 429, 500, 502, 503, 504, 524, and 529; transport failures/timeouts also retry within the same bounds. `Retry-After` accepts seconds or an HTTP date. Otherwise delays begin at 0.5 seconds and double up to 8 seconds. A retry that cannot fit the remaining deadline fails immediately. Authentication, credit, permission, malformed-request, and malformed-judgment errors are not retried. Caller cancellation propagates. Exceptions retain attempt records but omit raw upstream bodies and transport messages.
+
+The standalone contract check is disabled by default, even if a key exists:
+
+```bash
+python -m decisionrag.check_openrouter
+```
+
+After configuring credentials and a key spending limit in OpenRouter, choose a small approved budget and explicitly enable the check. For example, the following requests a USD 0.01 stop threshold; the example is not authorization to run it automatically:
+
+```bash
+python -m decisionrag.check_openrouter --live --max-cost-usd 0.01
+```
+
+The live check sends up to two requests (multiple binary judgments, then one choice distribution), uses only synthetic text, and disables retries. It verifies returned metadata, usage/cost accounting, stable model identity, and that the explicitly relevant passage outranks an unrelated one. It emits one JSON line per completed/failed stage so a failure retains earlier results. Redirect the report to a protected file under `runs/` when actually performing the check.
+
+The local budget is checked against reported cost after each response and before another request; it is not a hard pre-request billing guarantee. An in-flight request may exceed it, and a timeout may still be billed. Use the OpenRouter key's spending limit as the backstop and inspect account usage after a failure or missing-cost report.
+
+On 2026-11-05, the user approved a USD 0.01 live-check threshold. The sandbox request failed at the transport layer; an approved run outside the sandbox passed both requests with model `typesafe/jev-1.13-20260917` through TypeSafe. Binary probabilities were 0.98/0.01 and choice probabilities 1.0/0.0 for relevant/unrelated passages. Reported combined usage was 802 input tokens, 67 output tokens, and USD 0.000033684. The local report is `runs/m2-contract-2026-11-05/report.json` (ignored by Git). This verifies the small synthetic contract, not production token limits, quotas, or latency capacity.
+
+Relevant OWASP concerns for M2 are supply-chain failures, unsafe consumption of upstream APIs, and secret exposure. Dependencies are installed through Safe Chain and pinned; response shapes are validated; the destination is fixed HTTPS; redirects and model fallbacks are disabled; raw upstream errors and credential values are excluded from adapter error messages. This does not provide the future search API's authentication or process-wide admission controls.
 
 Before the first benchmark run, verify the synthetic live contract, effective context limits, quota, and cost reporting. Choose a total run budget from the observed smoke-test costs. Recheck model availability and prices when starting a later run. Do not silently substitute a model or route to a different service.
 
