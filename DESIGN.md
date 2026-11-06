@@ -1,6 +1,6 @@
 # DecisionRAG implementation design
 
-Status: M1–M3 and M4's offline implementation/preparation tested through 2026-11-06. Choice reranking, explicit conversation state, reference MultiDoc2Dial routing/memory, validated preparation, BM25 evaluation, and an opt-in comparative runner are implemented. M2's live contract passed with `typesafe/jev-1.13-20260917` at reported cost USD 0.000033684. M4's paid comparison remains pending its own budget. The service, production quotas, and effective request/token limits remain unverified.
+Status: M1–M3 and M4's offline implementation/preparation tested through 2026-11-06. Choice reranking, explicit conversation state, reference MultiDoc2Dial routing/memory, validated preparation, BM25 evaluation, and an opt-in comparative runner are implemented. M4's approved ten-query training smoke completed both configurations after one TLS recovery, at conservative accounted spend USD 0.097101144; its exploratory report is in `docs/reports/m4-smoke-2026-11-06.md`. The full frozen live pilot, service, production quotas, and effective request/token limits remain unverified.
 
 Build a server-side search engine that navigates document hierarchies using Jev through OpenRouter and returns ranked source passages. Ingest documents, persist a searchable hierarchy, and expose a query API. A small MultiDoc2Dial experiment checks architectural fidelity and establishes a regression baseline; reproducing the entire paper is not a prerequisite for the service.
 

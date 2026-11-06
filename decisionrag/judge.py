@@ -2,6 +2,7 @@ import asyncio
 import json
 import math
 import re
+import ssl
 from asyncio import sleep
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -260,7 +261,7 @@ class OpenRouterJudge:
                                 headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"},
                                 timeout=self._request_timeout, follow_redirects=False, auth=None,
                             )
-                    except (httpx.TransportError, TimeoutError):
+                    except (httpx.TransportError, ssl.SSLError, TimeoutError):
                         attempts[-1] = replace(attempts[-1], outcome="transport_error")
                         error = ProviderError(None)
                     else:

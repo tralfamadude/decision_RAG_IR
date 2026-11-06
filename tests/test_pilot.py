@@ -1,12 +1,15 @@
 import io
 import json
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
 
+import httpx
+
 from decisionrag.data import Node, Query
 from decisionrag.dialogue import DialogueQuery
-from decisionrag.judge import Attempt, DecisionResult, Usage, ProviderError
+from decisionrag.judge import Attempt, DecisionResult, Usage, ProviderError, OpenRouterJudge
 from decisionrag.pilot import compare_navigation, main
 from decisionrag.retrieve import SearchPolicy
 from decisionrag.store import open_corpus, publish_corpus
@@ -83,6 +86,21 @@ class PilotRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(judge.states), 1)
         self.assertEqual(report["configurations"]["binary"]["failed_queries"], 1)
         self.assertTrue(report["cost_complete"])
+
+    async def test_ssl_failure_flushes_a_failed_query_and_returns_a_partial_report(self):
+        def handle(request):
+            raise ssl.SSLError("bad record mac secret-key")
+
+        output = io.StringIO()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            report = await compare_navigation(self.corpus, [self.example], {"q": {"gold": 1}},
+                                              OpenRouterJudge(client, "fixture-key", max_attempts=1),
+                                              self.policy, 0.1, output)
+        self.assertEqual(report["configurations"]["binary"]["failed_queries"], 1)
+        self.assertFalse(report["comparison_complete"])
+        self.assertFalse(report["cost_complete"])
+        self.assertEqual(json.loads(output.getvalue())["error_type"], "ProviderError")
+        self.assertNotIn("secret-key", output.getvalue())
 
     def test_command_without_live_flag_does_not_load_credentials(self):
         from contextlib import redirect_stdout

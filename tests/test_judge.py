@@ -1,5 +1,6 @@
 import asyncio
 import json
+import ssl
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -41,6 +42,14 @@ class JudgeTests(unittest.IsolatedAsyncioTestCase):
 
     def judge(self, **options):
         return OpenRouterJudge(self.client, "test-key", **options)
+
+    async def test_direct_ssl_read_failure_is_sanitized_and_keeps_unknown_billing(self):
+        self.responses.append(ssl.SSLError("bad record mac secret-test-key"))
+        with self.assertRaises(ProviderError) as caught:
+            await self.judge(max_attempts=1).judge_binary(self.state, self.questions)
+        self.assertIsNone(caught.exception.attempts[0].usage)
+        self.assertEqual(caught.exception.attempts[0].outcome, "transport_error")
+        self.assertNotIn("secret-test-key", str(caught.exception))
 
     async def test_binary_serialization_and_shuffled_answer_mapping(self):
         self.responses.append(httpx.Response(200, json=response_body()))

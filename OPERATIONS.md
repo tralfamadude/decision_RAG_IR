@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1–M3 and M4's offline implementation/preparation are implemented, revised 2026-11-06. Choice reranking, explicit conversation sessions, MultiDoc2Dial preparation, BM25 evaluation, and an opt-in live comparison runner are available. M4 live evaluation remains pending separate spending approval. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
+Status: M1–M3, M4's offline implementation/preparation, and the approved ten-query live training smoke are complete, revised 2026-11-06. The full frozen M4 navigation pilot remains pending a new budget. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
 
 ## Development environment
 
@@ -28,7 +28,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-All 90 tests pass. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live commands. `requirements.txt` pins the direct and resolved runtime dependencies; M3/M4 add no dependencies.
+All 92 tests pass. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live commands. `requirements.txt` pins the direct and resolved runtime dependencies; M3/M4 add no dependencies.
 
 Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -153,13 +153,15 @@ The live comparison command is disabled unless `--live` is explicit:
 python -m decisionrag.pilot
 ```
 
-After separate spending approval, a proposed training smoke command is:
+The user approved and ran this training smoke command under a USD 0.10 threshold:
 
 ```bash
 python -m decisionrag.pilot --live --artifacts runs/m4-bm25-final-2026-11-06 --output runs/m4-smoke-2026-11-06 --split train --max-queries 10 --max-request-bytes 64000 --max-cost-usd 0.10
 ```
 
-This proposed smoke uses the full corpus and runs the same ten training queries with binary-only and twenty-option choice policies, with separate dialogue memory. The byte ceiling is an initial experiment setting, not a verified token limit. Truncating to ten queries makes this a smoke check, not the full dialogue pilot. Omit `--max-queries` only after approving a full run; use `--split validation` after freezing development configuration. Each invocation needs a new output directory. Live HTTP may require normal sandbox escalation; offline tests remain inside the sandbox.
+This smoke uses the full corpus and the same ten training queries with binary-only and twenty-option choice policies, with separate dialogue memory. Its final query was recovered after a TLS read failure; all twenty successful final query results are retained alongside the original failed attempt. Conservative accounted spend was USD 0.097101144, confirmed against the key's daily usage counter. The [smoke report](docs/reports/m4-smoke-2026-11-06.md) distinguishes original failures, continuation results, incomplete interrupted-stage billing, and timing populations. Do not rerun it against the existing output directory or assume its approval covers a full pilot.
+
+The byte ceiling is an initial experiment setting, not a verified token limit. Truncating to ten queries makes this a smoke check, not the full dialogue pilot. Omit `--max-queries` only after approving a full run; use `--split validation` after freezing development configuration. Each invocation needs a new output directory. Live HTTP may require normal sandbox escalation; offline tests remain inside the sandbox. Direct SSL read failures are now handled as sanitized transport failures; do not disable certificate verification to recover a connection.
 
 The pilot records its manifest before inference, disables adapter retries, and checks shared reported spend before every binary/choice batch. It stops on retrieval/authentication/model errors or unknown billing. Concurrent/in-flight requests can still exceed the threshold; OpenRouter key limits remain the billing backstop. JSONL rows are flushed per attempted query, preserving failures, model/request metadata, request hashes, separate scores, pruning coverage, and measured latency including waits. Failed queries remain in labeled denominators; unattempted queries are listed separately. A comparison is marked incomplete if either configuration stops early. Unknown costs remain unknown; known reported cost is a lower bound in that case.
 
