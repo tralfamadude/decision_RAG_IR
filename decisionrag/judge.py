@@ -16,6 +16,23 @@ ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504, 524, 529}
 
 
+def binary_questions(questions: Mapping[str, str]) -> dict:
+    """Build the typed binary questions shared by packing and transport."""
+    return {
+        key: {"type": "noul", "instructions": f"Candidate {key}: {instructions}",
+              "criteria": {"true": "The candidate is relevant to the query.",
+                           "false": "The candidate is not relevant to the query."}}
+        for key, instructions in questions.items()
+    }
+
+
+def request_bytes(state, questions: dict) -> bytes:
+    """Encode the complete request so packing measures exactly what is sent."""
+    payload = {"model": MODEL, "state": state, "questions": questions,
+               "provider": {"allow_fallbacks": False}}
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
 @dataclass(frozen=True)
 class Usage:
     input_tokens: int
@@ -182,14 +199,9 @@ class OpenRouterJudge:
             raise ValueError("Candidates must have nonempty string identifiers and descriptions")
 
     async def judge_binary(self, state, questions: Mapping[str, str]) -> DecisionResult:
+        """Judge each candidate independently against the supplied shared state."""
         self._validate_inputs(state, questions)
-        serialized = {
-            key: {"type": "noul", "instructions": f"Candidate {key}: {instructions}",
-                  "criteria": {"true": "The candidate is relevant to the query.",
-                               "false": "The candidate is not relevant to the query."}}
-            for key, instructions in questions.items()
-        }
-        return await self._request(state, serialized)
+        return await self._request(state, binary_questions(questions))
 
     async def judge_choice(self, state, options: Mapping[str, str]) -> DecisionResult:
         self._validate_inputs(state, options)
@@ -227,9 +239,8 @@ class OpenRouterJudge:
         return probabilities
 
     async def _request(self, state, questions: dict) -> DecisionResult:
-        payload = {"model": MODEL, "state": state, "questions": questions,
-                   "provider": {"allow_fallbacks": False}}
-        content = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        """Send a typed request within the adapter's attempt and deadline bounds."""
+        content = request_bytes(state, questions)
         attempts = []
         deadline = asyncio.get_running_loop().time() + self._total_timeout
         try:

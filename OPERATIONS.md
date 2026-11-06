@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1 and M2 implemented, revised 2026-11-05. The source checkout includes data/import, SQLite snapshots, metrics, and an asynchronous OpenRouter Decisions adapter. Mocked tests and the two-request live contract check passed. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. Retrieval, the HTTP service, operator ingestion CLI, and Docker packaging remain planned.
+Status: M1–M3 implemented, revised 2026-11-05. The source checkout includes data/import, SQLite snapshots, metrics, the asynchronous OpenRouter Decisions adapter, and a binary retrieval navigator. Mocked tests and M2's two-request live contract check passed. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. Choice reranking, dialogue adaptation, the HTTP service, operator ingestion CLI, and Docker packaging remain planned.
 
 ## Development environment
 
@@ -28,7 +28,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-All 52 tests pass, including 29 M2/configuration/contract-command tests. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded the M1/M2 implementations and the live-check command. `requirements.txt` pins the direct and resolved runtime dependencies; M1 alone still uses only the standard library.
+All 67 tests pass, including 15 M3 navigator tests. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live-check command. `requirements.txt` pins the direct and resolved runtime dependencies; M3 adds no dependencies.
 
 Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -77,6 +77,58 @@ PY
 For an actual import, open the input path with `encoding="utf-8"`, pass the stream to `import_jsonl`, and use the persistent corpus root with `publish_corpus`. Record dataset revision/checksums in `source_manifest` and normalization/build settings in `build_config`. Manifests record schema and revision identity, counts, validation status, and deterministic hierarchy/config hashes. The hashes identify build inputs; they are not signatures against an operator altering stored files.
 
 `validate_qrels(labels, prepared.nodes)` checks evidence references separately from queries and storage. `retrieval_metrics(ranking, qrels, k=...)` computes Recall, Hit, and linear-gain nDCG. Duplicate ranked IDs earn gain once and still consume rank positions. A query with no positive qrels returns `None`; an empty ranking with positive qrels returns zeros. Aggregate failure denominators and benchmark reports belong to the later evaluation runner.
+
+## Binary retrieval from a source checkout
+
+Call `await decisionrag.retrieve.search(corpus, query, judge, policy)` with a captured `open_corpus` reader and an `OpenRouterJudge` sharing the caller-owned HTTP client. A `SearchPolicy` requires `branch_budgets` (one positive integer per non-leaf depth), `max_request_bytes`, `max_stage_candidates`, and `max_calls`. `max_concurrency` defaults to four per query. For a document → passage tree, use a one-element branch tuple; for center → page → passage, use two. Flat evidence uses an empty tuple. M3 uses ordinary global top-N branching; the paper's conditional center routing and recent-page behavior remain dataset-specific M4 work.
+
+These settings are owned by the application/operator. `max_request_bytes` measures the complete UTF-8 envelope, including questions, repeated labels, query, candidates, and source context. It is not a tokenizer or a guarantee of provider acceptance. No production byte threshold is supplied. An individual oversized node requires an explicit ingestion/packing decision; stored text is never truncated. Complete stage packing and candidate/call checks happen before that stage's inference. A mismatch between branch depth and the policy fails when that frontier is reached; earlier stage calls may already have completed.
+
+`max_calls` counts logical judge calls across the query. The adapter's bounded retries can produce additional HTTP attempts, which remain in batch trace metadata. This limit is not a dollar cap. Production admission, process-wide upstream concurrency, and whole-search deadlines are M5 work. Keep any new live run within a separately approved spending budget and OpenRouter key limit.
+
+`SearchResult.results` contains explicit ranks, original `Node` evidence, optional original `Document` metadata, independent binary probabilities, response IDs, and request-context hashes. All results use the supplied reader's revision. The binary shortlist always contains up to twenty candidates before applying `top_k` (1–20). Ancestor probabilities are not multiplied into leaf scores. Score ties use node IDs; expansion and request presentation retain source order. No binary-score threshold silently removes low-scoring results.
+
+`SearchResult.stages` holds ordered candidate IDs, batches, and globally retained IDs. Each batch has a SHA-256 hash and byte count for the exact serialized request plus the adapter's result/attempt records. An upstream failure raises `RetrievalError` with partial stage diagnostics and the original `JudgeError` as its cause; it never returns a partial successful ranking. Sibling work is cancelled and drained, and caller cancellation propagates. Inspect failed/cancelled attempts before declaring spend, since their billing may be unknown.
+
+This offline example uses a synthetic judge, creates only temporary data, and sends no HTTP requests. Its small policy values are fixture settings, not production recommendations:
+
+```bash
+conda activate decision_RAG_IR
+python - <<'PY'
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from decisionrag.data import Node, Query
+from decisionrag.judge import DecisionResult, Usage
+from decisionrag.retrieve import SearchPolicy, search
+from decisionrag.store import open_corpus, publish_corpus
+
+class FixtureJudge:
+    async def judge_binary(self, state, questions):
+        return DecisionResult({key: 0.8 for key in questions}, "fixture-request",
+                              "fixture-model", "fixture-provider", Usage(0, 0, None), ())
+
+async def demo():
+    nodes = [Node("page", None, "document", "Membership cards", 0),
+             Node("passage", "page", "passage", "Replacement", 0,
+                  text="Request a replacement at the membership desk.", source_id="original-span")]
+    policy = SearchPolicy(branch_budgets=(1,), max_request_bytes=4096,
+                          max_stage_candidates=10, max_calls=2, max_concurrency=1)
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        publish_corpus(root, "demo", nodes)
+        with open_corpus(root, "demo") as corpus:
+            result = await search(corpus, Query("q1", "demo", "Replace my card", 10), FixtureJudge(), policy)
+            assert result.results[0].rank == 1
+            assert result.results[0].node.source_id == "original-span"
+            assert result.results[0].node.text == nodes[1].text
+            assert len(result.stages) == 2
+
+asyncio.run(demo())
+PY
+```
+
+Relevant OWASP concerns are prompt injection through untrusted corpus text, resource exhaustion, and disclosure of private evidence/traces. Candidate content is presented as source data and byte/candidate/call limits are enforced; these do not prove resistance to prompt injection or provide HTTP authorization. Keep detailed results/traces protected, and apply the later service's authentication, admission controls, and global budgets before exposing retrieval over the network.
 
 ## Server deployment
 

@@ -16,11 +16,11 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 
 ## Implementation order
 
-- All 52 offline tests pass in `decision_RAG_IR` inside the sandbox. M2's live binary/choice contract checks passed on 2026-11-05 under an approved USD 0.01 threshold, with reported cost USD 0.000033684. Package installs use Safe Chain outside the sandbox; ordinary Python tests run inside it. Next: M3's fake-judge navigator tests and implementation.
+- All 67 offline tests pass in `decision_RAG_IR` inside the sandbox, including 15 M3 navigator tests. M2's live binary/choice contract checks passed on 2026-11-05 under an approved USD 0.01 threshold, with reported cost USD 0.000033684. M3 used only fake judges and mocked HTTP. Next: M4 dialogue isolation, choice reranking, dataset preparation, and the BM25 comparison.
 - [x] M1: Red/green tests for canonical data, evidence mapping, SQLite snapshot publication/reload, manifests, and evaluation metrics.
 - [x] M2 offline: Red/green tests for OpenRouter Decisions serialization, typed response validation, bounded retries/deadlines, cancellation, model identity, and safe credential loading. Provide `.env.example` and an opt-in synthetic contract command.
 - [x] M2 live: Synthetic binary and choice requests passed with `typesafe/jev-1.13-20260917` through TypeSafe, including response IDs and usage/cost reporting. Local report: `runs/m2-contract-2026-11-05/report.json`. Production quotas and effective request/token limits remain unverified.
-- [ ] M3: Red/green tests for batch coverage, global budgets, pruning, context identity, and result ranks; implement the navigator.
+- [x] M3: Red/green tests for batch coverage, global budgets, pruning, context identity, and result ranks; implement binary navigation with bounded workers, complete stage preflight, source-preserving results, and protected stage traces. Choice reranking remains in M4.
 - [ ] M4: Verify dialogue isolation, history boundaries, recent-page state, and choice reranking; validate MultiDoc2Dial preparation and run the small BM25 comparison.
 - [ ] M5: Red/green tests for authenticated search/health endpoints, core/API equivalence, process-wide upstream limits, deadlines, and cancellation; implement the HTTP service.
 - [ ] M6: Verify ingestion/publication while serving, revision consistency, update/delete visibility, and restart persistence; provide Docker packaging and operating instructions for one Linux server.
@@ -35,7 +35,8 @@ Updated: 2026-11-05. Target: a runnable server-side search engine. See [DESIGN.m
 - [ ] Pin original dataset revisions, checksums, and applicable source terms.
 - [ ] Verify the exact MultiDoc2Dial page merging and passage segmentation against reference counts and source IDs.
 - [ ] Cross-check nDCG numerically with a trusted evaluator before benchmark reporting. M1 uses hand-calculated binary/graded fixtures and the linear-gain convention checked against NIST `trec_eval`.
-- [ ] Establish a compatible Jev token counter or document the limitations of conservative request packing.
+- [x] Document M3's serialized UTF-8 byte ceiling and its limitations: full request envelopes are measured exactly, but byte fit is not verified token fit. Oversized candidates fail without truncation.
+- [ ] Establish a compatible Jev token counter or provider count facility and measure effective request limits before larger live runs. Production packing values are not selected yet.
 - [ ] Confirm whether OpenRouter exposes the upstream extended-context capability; the initial design does not depend on it.
 - [x] Inspect the project's conda environment and safe-chain wrappers before installing dependencies.
 - [x] Rename the obsolete conda environment to `decision_RAG_IR`, preserving Python 3.12.16; verify the old environment directory is gone.

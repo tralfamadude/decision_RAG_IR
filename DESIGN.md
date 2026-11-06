@@ -1,6 +1,6 @@
 # DecisionRAG implementation design
 
-Status: M1 and M2 implemented and tested on 2026-11-05, including a successful two-request live OpenRouter contract check. Returned model: `typesafe/jev-1.13-20260917`; reported cost: USD 0.000033684. The navigator, benchmarks, and service remain planned; production quotas and effective request/token limits are not yet verified.
+Status: M1–M3 implemented and tested on 2026-11-05, including binary navigation and a successful M2 two-request live OpenRouter contract check. Returned model: `typesafe/jev-1.13-20260917`; reported cost: USD 0.000033684. Choice reranking, dialogue adaptation, benchmarks, and service remain planned; production quotas and effective request/token limits are not yet verified. M3's tests use no paid inference.
 
 Build a server-side search engine that navigates document hierarchies using Jev through OpenRouter and returns ranked source passages. Ingest documents, persist a searchable hierarchy, and expose a query API. A small MultiDoc2Dial experiment checks architectural fidelity and establishes a regression baseline; reproducing the entire paper is not a prerequisite for the service.
 
@@ -125,6 +125,8 @@ Keep binary and choice scores in separate fields; never sort a mixture of them a
 
 The retriever returns a ranking even when scores are low. It makes no answerability or factual-truth guarantee. An abstention threshold would require a separate labeled evaluation and is outside the initial search contract.
 
+M3 implements the binary path in `decisionrag.retrieve.search`. It accepts an already-open corpus revision, a query without labels, a judge, and an operator-owned `SearchPolicy`. Branch budgets are specified per non-leaf depth; each stage selects globally, then expands retained parents in source order. Final binary selection retains twenty evidence nodes independently of `top_k`, which only controls returned results. Choice and dialogue state are M4 work. Traces associate original node IDs with request IDs and SHA-256 hashes of exact serialized requests; no raw request state is copied into traces.
+
 ## Jev through OpenRouter
 
 Use a small asynchronous HTTP adapter with two methods: `judge_binary(state, questions)` and `judge_choice(state, options)`. Use the documented Decisions endpoint, not chat completions:
@@ -150,6 +152,8 @@ Use bounded retries for rate limits, transient server failures, and timeouts, wi
 TypeSafe currently documents two default limits: 64k tokens for the state plus all questions, and 32k for the state plus any single question. Choice supports up to 255 options. These are upstream limits; verify OpenRouter's effective limits before relying on them. TypeSafe's optional long-context header is not assumed to pass through OpenRouter. [Model limits](https://docs.typesafe.ai/models), [choice limits](https://docs.typesafe.ai/primitives/choice)
 
 The batcher must budget the entire serialized request, including question and option text. Verifying a compatible tokenizer or provider token-count facility is an integration task; a characters-per-token guess is not an exact limit check. Until that is resolved, use conservative measured batches for the integration experiment and treat provider overflow as an explicit failed configuration.
+
+M3 uses a caller-supplied `max_request_bytes` ceiling over the exact UTF-8 request envelope, sharing serialization with the adapter. It preserves parent groups when they fit and splits larger groups in source order. A whole stage is packed before any of its requests are sent, so an oversized late candidate fails that stage before scoring any candidate. This bounds payload bytes, not provider tokens; the threshold has no production default. `max_stage_candidates` and `max_calls` also fail a stage before sending it if it would exceed policy. `max_calls` counts logical judge invocations; bounded adapter retries can create additional HTTP attempts, retained in traces. Process-wide admission, end-to-end deadlines, and coordinated provider attempt/spending budgets remain later service/run work.
 
 Keep page groups together when they fit, preserve order when splitting, and cover every candidate exactly once. Pool binary scores for screening while retaining each score's request context. Those scores are context-dependent; pooling is an approximation to assess with batching ablations. Keep final choice in one request. If a leaf or the choice shortlist cannot fit, stop that configuration and document the case instead of silently truncating evidence or dividing a choice distribution across calls.
 
