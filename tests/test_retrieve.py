@@ -172,6 +172,33 @@ class NavigatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(judge.cancelled, 1)
         self.assertTrue(any(b.error_type == "ProviderError" for b in caught.exception.stages[-1].batches))
 
+    async def test_real_adapter_retains_cancelled_sibling_attempt_separately_from_network_failure(self):
+        nodes = [Node(name, None, "passage", "Evidence", index, text="x" * 1500, source_id=name)
+                 for index, name in enumerate(("first", "second"))]
+        publish_corpus(self.root, "cancel", nodes)
+        entered = asyncio.Event()
+
+        async def handle(request):
+            await request.extensions["trace"]("http11.receive_response_headers.started", {})
+            if "first" in json.loads(request.content)["questions"]:
+                await entered.wait()
+                raise httpx.ReadError("secret")
+            entered.set()
+            await asyncio.Event().wait()
+
+        with open_corpus(self.root, "cancel") as corpus:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+                with self.assertRaises(RetrievalError) as caught:
+                    await search(corpus, Query("q", "cancel", "query", 2),
+                                 OpenRouterJudge(client, "fake-key", max_attempts=1),
+                                 SearchPolicy((), 3000, 100, 10, max_concurrency=2))
+        failed, cancelled = caught.exception.stages[0].batches
+        self.assertEqual(failed.failed_attempts[0].outcome, "transport_error")
+        self.assertEqual(cancelled.error_type, "CancelledError")
+        self.assertEqual(cancelled.failed_attempts[0].outcome, "cancelled")
+        self.assertEqual(cancelled.failed_attempts[0].transport_errors, ())
+        self.assertEqual(cancelled.failed_attempts[0].transport_events, ("http11.receive_response_headers.started",))
+
     async def test_caller_cancellation_drains_workers(self):
         judge = FakeJudge({})
         judge.block_id = "a"

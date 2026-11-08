@@ -3,6 +3,8 @@ import json
 import ssl
 import unittest
 from unittest.mock import AsyncMock, patch
+from dataclasses import asdict
+from datetime import datetime, timezone
 
 import httpx
 
@@ -50,6 +52,58 @@ class JudgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(caught.exception.attempts[0].usage)
         self.assertEqual(caught.exception.attempts[0].outcome, "transport_error")
         self.assertNotIn("secret-test-key", str(caught.exception))
+
+    async def test_transport_diagnostics_preserve_ssl_cause_and_network_phase_without_secrets(self):
+        failure = ssl.SSLError(1, "secret-test-key query-text")
+        failure.library = "SSL"
+        failure.reason = "DECRYPTION_FAILED_OR_BAD_RECORD_MAC"
+
+        async def handle(request):
+            trace = request.extensions["trace"]
+            await trace("http11.send_request_body.complete", {"request": request})
+            await trace("http11.receive_response_headers.failed", {"exception": failure})
+            raise httpx.ReadError("secret-test-key query-text", request=request) from failure
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            with self.assertRaises(ProviderError) as caught:
+                await OpenRouterJudge(client, "test-key", max_attempts=1).judge_binary(self.state, self.questions)
+        attempt = caught.exception.attempts[0]
+        self.assertEqual(attempt.transport_events, ("http11.send_request_body.complete", "http11.receive_response_headers.failed"))
+        self.assertEqual([detail.exception_type for detail in attempt.transport_errors], ["httpx.ReadError", "ssl.SSLError"])
+        detail = attempt.transport_errors[-1]
+        self.assertEqual((detail.errno, detail.ssl_library, detail.ssl_reason), (1, "SSL", "DECRYPTION_FAILED_OR_BAD_RECORD_MAC"))
+        self.assertEqual(datetime.fromisoformat(attempt.started_at_utc).tzinfo, timezone.utc)
+        self.assertGreaterEqual(attempt.elapsed_seconds, 0)
+        self.assertGreater(attempt.request_bytes, len(self.state))
+        serialized = json.dumps(asdict(attempt))
+        self.assertNotIn("test-key", serialized)
+        self.assertNotIn("query-text", serialized)
+        self.assertNotIn(self.state, serialized)
+
+    async def test_timeout_protocol_and_socket_errors_remain_distinguishable(self):
+        for failure in (httpx.ReadTimeout("secret"), httpx.PoolTimeout("secret"),
+                        httpx.RemoteProtocolError("secret"), httpx.ConnectError("secret"),
+                        ConnectionResetError(54, "secret")):
+            # Socket errors are normally wrapped by HTTPX; retain their cause too.
+            error = failure if isinstance(failure, httpx.TransportError) else httpx.ReadError("secret")
+            if error is not failure:
+                error.__cause__ = failure
+            self.responses.append(error)
+            with self.subTest(error=type(failure).__name__), self.assertRaises(ProviderError) as caught:
+                await self.judge(max_attempts=1).judge_binary(self.state, self.questions)
+            detail = caught.exception.attempts[0].transport_errors[-1]
+            self.assertTrue(detail.exception_type.endswith(type(failure).__name__))
+            self.assertNotIn("secret", json.dumps(asdict(caught.exception.attempts[0])))
+
+    async def test_successful_retry_keeps_each_attempts_own_diagnostics(self):
+        self.responses.extend([httpx.ReadError("secret"), httpx.Response(200, json=response_body())])
+        with patch("decisionrag.judge.sleep", new_callable=AsyncMock):
+            result = await self.judge().judge_binary(self.state, self.questions)
+        self.assertEqual(len(result.attempts[0].transport_errors), 1)
+        self.assertEqual(result.attempts[1].transport_errors, ())
+        self.assertEqual(result.attempts[0].request_bytes, len(self.requests[0].content))
+        self.assertEqual(result.attempts[1].request_bytes, len(self.requests[1].content))
+        self.assertIsNotNone(result.attempts[1].elapsed_seconds)
 
     async def test_binary_serialization_and_shuffled_answer_mapping(self):
         self.responses.append(httpx.Response(200, json=response_body()))
@@ -281,9 +335,29 @@ class JudgeTests(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(OpenRouterJudge(client, "test-key").judge_binary(self.state, self.questions))
             await entered.wait()
             task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
+            with self.assertRaises(asyncio.CancelledError) as caught:
                 await task
+            self.assertEqual(caught.exception.attempts[0].outcome, "cancelled")
+            self.assertIsNotNone(caught.exception.attempts[0].elapsed_seconds)
         self.assertEqual(calls, 1)
+
+    async def test_cancellation_during_retry_wait_retains_the_completed_failed_attempt(self):
+        waiting = asyncio.Event()
+
+        async def backoff(delay):
+            waiting.set()
+            await asyncio.Event().wait()
+
+        self.responses.append(httpx.ReadError("secret"))
+        with patch("decisionrag.judge.sleep", backoff):
+            task = asyncio.create_task(self.judge().judge_binary(self.state, self.questions))
+            await waiting.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError) as caught:
+                await task
+        self.assertEqual(len(caught.exception.attempts), 1)
+        self.assertEqual(caught.exception.attempts[0].outcome, "transport_error")
+        self.assertEqual(len(self.requests), 1)
 
     async def test_invalid_local_inputs_make_no_request(self):
         for questions in [{}, {"a": ""}, {"": "question"}]:

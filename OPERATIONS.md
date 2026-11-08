@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1–M4 complete, revised 2026-11-06. The frozen M4 pilot completed all 650 binary/choice query attempts, retaining 38 transport failures as zeros, at accounted cost USD 3.502285248 within the approved USD 4 allowance. See [the pilot report](docs/reports/m4-pilot-2026-11-06.md). The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
+Status: M1–M4 complete, revised 2026-11-08. The frozen original pilot retains 38 transport failures as zeros. A separate recovery completed those entries, and a matched E5-base-v2 comparison confirms stronger pilot recall for the tested DecisionRAG configurations. Total accounted paid spend is USD 3.803452716 within the approved USD 4 allowance. See [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md) and [the original pilot report](docs/reports/m4-pilot-2026-11-06.md). The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
 
 ## Development environment
 
@@ -28,7 +28,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-All 93 tests pass. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each milestone's implementation and the live commands. `requirements.txt` pins the direct and resolved runtime dependencies; M3/M4 add no dependencies.
+All 102 project tests pass in the benchmark environment, plus five one-shot recovery/metric tests. Three tensor tests skip when optional PyTorch dependencies are absent. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each implementation. `requirements.txt` retains the existing runtime pins. E5 adds a separate optional `requirements-benchmark.txt`; retrieval/API consumers do not need those model dependencies.
 
 Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -91,6 +91,12 @@ These settings are owned by the application/operator. `max_request_bytes` measur
 `max_choice_request_bytes` optionally sets a separate positive byte ceiling for that single choice request; absent it, choice uses `max_request_bytes`. The pilot exposes the same setting as `--max-choice-request-bytes`. This allows a complete choice distribution to exceed an individual binary batch without increasing binary batch sizes or changing stored evidence. Neither ceiling establishes token fit. The M4 training fit check accepted an intact 105,172-byte choice request (25,765 input tokens) through the pinned OpenRouter model; the corrected pilot freezes binary/choice ceilings at 64,000/128,000 bytes.
 
 `SearchResult.stages` holds ordered candidate IDs, batches, and globally retained IDs. Each batch has a SHA-256 hash and byte count for the exact serialized request plus the adapter's result/attempt records. An upstream failure raises `RetrievalError` with partial stage diagnostics and the original `JudgeError` as its cause; it never returns a partial successful ranking. Sibling work is cancelled and drained, and caller cancellation propagates. Inspect failed/cancelled attempts before declaring spend, since their billing may be unknown.
+
+Adapter attempts now include `started_at_utc`, `elapsed_seconds`, `request_bytes`, `transport_events`, and `transport_errors`. Transport events identify connection establishment, TLS negotiation, request writes, response reads, and cleanup. Exception chains contain class names, integer errno, and restricted SSL library/reason tokens. They exclude messages, URLs, headers, trace-info dictionaries, credentials, and query text. These fields are optional/defaulted for older or synthetic attempts; absence of trace events is not proof of connection reuse if the transport does not support tracing.
+
+Cancelled in-flight sibling requests retain an attempt with outcome `cancelled`; cancellation during retry waits retains completed attempt records without inventing a new request. These are separate from initiating network errors. Missing usage remains unknown. The library returns structured diagnostic records rather than emitting per-event log lines. Keep them in protected operator artifacts and use summarized UTC logs in the future service. Do not enable raw HTTP/exception debug dumps, disable certificate verification, or retry unknown-billing calls without accounting for possible duplicate charges.
+
+The [transport diagnostic report](docs/reports/transport-diagnostics-2026-11-06.md) records a 300-request training replay: 0/100 failures with sequential pooling, 1/100 with concurrency-four pooling, and 0/100 with fresh concurrency-four connections. The captured failure was `SSLV3_ALERT_BAD_RECORD_MAC` during response-header reads after a completed request-body write. The origin remains unresolved; this does not isolate a Jev outage or justify a production pool-policy change. Probe cost was USD 0.149958732, bringing total accounted spend under the original USD 4 allowance to USD 3.652243980. Detailed local records are under `runs/transport-diagnostics-2026-11-06/`; the one-shot probe is not a general benchmarking/resume command.
 
 This offline example uses a synthetic judge, creates only temporary data, and sends no HTTP requests. Its small policy values are fixture settings, not production recommendations:
 
@@ -176,6 +182,47 @@ The one-shot continuation controller retained failed queries without replay or m
 Final artifacts include flushed query traces, `full-report.json`, `analysis.json`, explicit `ranked-evidence.jsonl`, cumulative billing checkpoints, `budget-final.json`, seven NIST evaluator checks, exact reconstruction of all 6,741 request hashes/byte counts, and an artifact checksum index. Validation Recall@1 was 22.75/44.71/49.41% for BM25/binary/choice. Choice-versus-binary intervals include zero at all cutoffs. The 38 transport failures require investigation before production; their per-request usage is incomplete even though cumulative billing stayed within the allowance. No further inference is needed to replay the saved metrics or audit source provenance.
 
 Relevant OWASP risks here are supply-chain/unsafe deserialization and information disclosure. The pipeline verifies the dataset archive, reads only fixed members without extracting archive paths, executes no dataset loaders, keeps qrels out of retrieval inputs, and stores detailed run artifacts in ignored operator-controlled directories. The code and data retain their separate license terms.
+
+## Failure recovery and the optional dense baseline
+
+The recovery artifacts at `runs/m4-recovery-2026-11-07/` retain all 38 original failure targets, every recovery attempt, newly billed call records, recovered rankings, and an audit proving that original successful results and the original file hash are unchanged. Reuse requires an exact full-envelope context hash, matching corpus/model, and original pre-query memory. Recovery uses the first successful completion, never the best relevance score. It does not propagate recovered page winners into later original queries. Treat the combined results as an explicitly recovered diagnostic; a fully consistent failure-free conversation would require replaying affected later turns separately.
+
+The one-shot replay permitted up to three recovery attempts per failed query, with a USD 0.25 new-work ceiling and USD 3.95 cumulative operational threshold. All 38 entries recovered in 39 attempts, reusing 151 original judgments and sending 281 new call records. New recovery cost was USD 0.151208736. Current conservative total, including delayed billing and the prior probe, is USD 3.803452716. The scripts preserve failures and unknown usage; they are not a general resume API and must not be rerun against an existing artifact directory.
+
+Precision/MRR/nDCG audits are in `runs/m4-recovery-2026-11-07/metric-verification/`. The pinned NIST evaluator uses complete-qrels denominators and strictly descending rank scores. Precision@1 equals Recall@1 for this single-positive-qrel benchmark; Precision@5 and @10 have ceilings of 20% and 10%. MRR is over the saved top-twenty rankings. The audit includes a graded/failed-query fixture and both original/recovered configurations; no paid calls are needed to reproduce these metrics.
+
+Install optional E5 packages through Safe Chain outside the sandbox, using the project environment:
+
+```bash
+conda activate decision_RAG_IR
+aikido-python -m pip install -r requirements-benchmark.txt
+```
+
+Download only the pinned public model assets with authorized network access. The tracked snapshot fixes file hashes, revision, source URLs, and MIT model-card attribution. It excludes pickle weights and model code:
+
+```bash
+python - <<'PY'
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from huggingface_hub import snapshot_download
+
+source = json.loads(Path("docs/references/e5-base-v2-snapshot.json").read_text())
+destination = Path("data/models/e5-base-v2")
+snapshot_download(repo_id=source["model"], revision=source["revision"],
+                  allow_patterns=list(source["files"]), local_dir=destination)
+source["downloaded_at_utc"] = datetime.now(timezone.utc).isoformat()
+(destination / "source-manifest.json").write_text(json.dumps(source, indent=2) + "\n")
+PY
+```
+
+Then run offline inside the sandbox, with a new output directory:
+
+```bash
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python -m decisionrag.dense --artifacts runs/m4-bm25-final-2026-11-06 --model-path data/models/e5-base-v2 --output runs/new-e5-run
+```
+
+The runner verifies model/source checksums, captures the frozen corpus and query IDs, and uses only local safetensors with remote code disabled. E5 applies its documented prefixes, masked mean pooling, normalization, and exact full-corpus cosine ranking. Passage metadata/text matches BM25; query utterances are current-first then newest-to-oldest history. It records all 512-token truncations, packages, float32 CPU settings, code/lock hashes, ranks/scores, and paired recall intervals. Labels enter only after ranking. The completed run is `runs/m4-e5-2026-11-08/`: 102/4,110 passages and zero queries were truncated. No paid inference or new `.env` setting is needed. Batched encoding times do not measure per-query service latency.
 
 ## Server deployment
 

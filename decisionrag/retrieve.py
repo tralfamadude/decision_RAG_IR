@@ -199,8 +199,8 @@ async def _judge_stage(judge: OpenRouterJudge, batches: list[_Batch], concurrenc
             except JudgeError as error:
                 traces[index] = batch.trace(error_type=type(error).__name__, failed_attempts=error.attempts)
                 raise
-            except asyncio.CancelledError:
-                traces[index] = batch.trace(error_type="CancelledError")
+            except asyncio.CancelledError as error:
+                traces[index] = batch.trace(error_type="CancelledError", failed_attempts=getattr(error, "attempts", ()))
                 raise
             traces[index] = batch.trace(decision=decision)
 

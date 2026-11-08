@@ -50,7 +50,37 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class TransportErrorDetail:
+    """Keep diagnostic codes without exception messages, URLs, or request data."""
+
+    exception_type: str
+    errno: int | None = None
+    ssl_library: str | None = None
+    ssl_reason: str | None = None
+
+
+def _transport_errors(error: BaseException) -> tuple[TransportErrorDetail, ...]:
+    """Retain nested socket/TLS causes while excluding free-form error text."""
+    details, seen = [], set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        codes = {}
+        if isinstance(error, ssl.SSLError):
+            for field in ("library", "reason"):
+                value = getattr(error, field, None)
+                if isinstance(value, str) and re.fullmatch(r"[A-Z0-9_]{1,100}", value):
+                    codes["ssl_" + field] = value
+        number = getattr(error, "errno", None)
+        details.append(TransportErrorDetail(f"{type(error).__module__}.{type(error).__name__}",
+                                            number if type(number) is int else None, **codes))
+        error = error.__cause__ or (error.__context__ if not error.__suppress_context__ else None)
+    return tuple(details)
+
+
+@dataclass(frozen=True)
 class Attempt:
+    """Keep billing and sanitized network diagnostics for one HTTP attempt."""
+
     number: int
     outcome: str
     status_code: int | None = None
@@ -58,6 +88,11 @@ class Attempt:
     model: str | None = None
     provider: str | None = None
     usage: Usage | None = None
+    started_at_utc: str | None = None
+    elapsed_seconds: float | None = None
+    request_bytes: int | None = None
+    transport_events: tuple[str, ...] = ()
+    transport_errors: tuple[TransportErrorDetail, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -248,11 +283,25 @@ class OpenRouterJudge:
         """Send a typed request within the adapter's attempt and deadline bounds."""
         content = request_bytes(state, questions)
         attempts = []
-        deadline = asyncio.get_running_loop().time() + self._total_timeout
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._total_timeout
         try:
             async with asyncio.timeout_at(deadline):
                 for number in range(1, self._max_attempts + 1):
-                    attempts.append(Attempt(number, "in_flight"))
+                    started = loop.time()
+                    events = []
+                    attempts.append(Attempt(number, "in_flight", started_at_utc=datetime.now(timezone.utc).isoformat(),
+                                            request_bytes=len(content)))
+
+                    async def trace(name, info):
+                        """Record SDK event names only; info can contain headers and payloads."""
+                        events.append(name)
+
+                    def finish_attempt(**changes):
+                        """Freeze timing and transport progress before returning or propagating failure."""
+                        attempts[-1] = replace(attempts[-1], elapsed_seconds=loop.time() - started,
+                                               transport_events=tuple(events), **changes)
+
                     retry_after = None
                     try:
                         async with asyncio.timeout(self._request_timeout):
@@ -260,11 +309,16 @@ class OpenRouterJudge:
                                 ENDPOINT, content=content,
                                 headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"},
                                 timeout=self._request_timeout, follow_redirects=False, auth=None,
+                                extensions={"trace": trace},
                             )
-                    except (httpx.TransportError, ssl.SSLError, TimeoutError):
-                        attempts[-1] = replace(attempts[-1], outcome="transport_error")
+                    except asyncio.CancelledError:
+                        finish_attempt(outcome="cancelled")
+                        raise
+                    except (httpx.TransportError, ssl.SSLError, TimeoutError) as cause:
+                        finish_attempt(outcome="transport_error", transport_errors=_transport_errors(cause))
                         error = ProviderError(None)
                     else:
+                        finish_attempt()
                         status = response.status_code
                         attempts[-1] = replace(attempts[-1], status_code=status, outcome="http_error")
                         if status == 200:
@@ -305,7 +359,10 @@ class OpenRouterJudge:
                     if delay >= deadline - asyncio.get_running_loop().time():
                         raise JudgeDeadlineExceeded("OpenRouter retry would exceed the total deadline.", attempts=tuple(attempts))
                     await sleep(delay)
+        except asyncio.CancelledError as error:
+            error.attempts = tuple(attempts)
+            raise
         except TimeoutError:
-            if attempts and attempts[-1].outcome == "in_flight":
+            if attempts and attempts[-1].outcome in ("in_flight", "cancelled"):
                 attempts[-1] = replace(attempts[-1], outcome="deadline")
             raise JudgeDeadlineExceeded("OpenRouter request exceeded its total deadline.", attempts=tuple(attempts)) from None
