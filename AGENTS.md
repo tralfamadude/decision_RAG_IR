@@ -34,6 +34,7 @@
 - For likely future design evolution, make sure the expected ones would not require big redesigns
 - Do not use hacks to get around permission boundaries.
 - If you asked to do too much for one pass, say so and suggest how to break it up into reasonable chunks.
+- Add comments in source code: description of functions/methods and anywhere it might not be obvious as to what the code is doing
 
 # Commits
 - NEVER commit, push, or stage without explicit permission.
@@ -42,7 +43,7 @@
 - NEVER skip pre-commit hooks (--no-verify).
 - Stage specific files by name, not git add . or git add -A.
 - Keep changes uncommitted until asked - the diff is my review state.
-- Do not attribute code to Claude in comments
+- Do not attribute code to coding agent in comments in git or source code
 
 # Permission & Safety Defaults
 - For destructive, irreversible, or shared-system actions: ALWAYS confirm.
@@ -64,7 +65,7 @@
 
 # Security 
 - Follow best practices for webapps and APIs so the services are secure
-- use safe-chain inside containers and for ad hoc commands (it is installed already on the host running Claude Code)
+- use safe-chain inside application containers and for ad hoc commands on host (it is installed already on the host)
 - For python, prefer exact versions of packages instead of >= specifications 
 - Do not use hacks to get around permission boundaries.
 
