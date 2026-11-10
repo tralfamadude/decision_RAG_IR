@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1–M4 complete, revised 2026-11-08. The frozen original pilot retains 38 transport failures as zeros. A separate recovery completed those entries, and a matched E5-base-v2 comparison confirms stronger pilot recall for the tested DecisionRAG configurations. Total accounted paid spend is USD 3.803452716 within the approved USD 4 allowance. See [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md) and [the original pilot report](docs/reports/m4-pilot-2026-11-06.md). The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. The HTTP service, operator ingestion CLI, and Docker packaging remain planned.
+Status: M1–M5 implemented, revised 2026-11-09. The HTTP service is tested through in-process ASGI requests with mocked upstream HTTP, including concurrency, deadlines, disconnects, and shutdown. A live network listener/container has not been validated here. The original pilot and its separate recovered/E5 comparison remain in [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md); paid spend remains USD 3.803452716 because M5 tests make no paid calls. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. M6's operator ingestion CLI and Docker/update/restart acceptance flow are next.
 
 ## Development environment
 
@@ -28,7 +28,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-All 102 project tests pass in the benchmark environment, plus five one-shot recovery/metric tests. Three tensor tests skip when optional PyTorch dependencies are absent. HTTP is mocked and credentials in the real `.env` are not loaded by tests. Red runs preceded each implementation. `requirements.txt` retains the existing runtime pins. E5 adds a separate optional `requirements-benchmark.txt`; retrieval/API consumers do not need those model dependencies.
+The project tests use mocked HTTP and do not read the real `.env` or consume API credits. Red runs precede each implementation. Three optional tensor tests skip when PyTorch is absent. `requirements.txt` pins HTTPX/dotenv plus FastAPI, Uvicorn, and their resolved runtime dependencies. Safe Chain installed the M5 packages outside the sandbox in `decision_RAG_IR`, preserving prior pins; the API tests run inside the sandbox. E5's optional model dependencies remain in `requirements-benchmark.txt` and are unnecessary for serving search.
 
 Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -224,9 +224,74 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python -m decisionrag.dense --artifacts 
 
 The runner verifies model/source checksums, captures the frozen corpus and query IDs, and uses only local safetensors with remote code disabled. E5 applies its documented prefixes, masked mean pooling, normalization, and exact full-corpus cosine ranking. Passage metadata/text matches BM25; query utterances are current-first then newest-to-oldest history. It records all 512-token truncations, packages, float32 CPU settings, code/lock hashes, ranks/scores, and paired recall intervals. Labels enter only after ranking. The completed run is `runs/m4-e5-2026-11-08/`: 102/4,110 passages and zero queries were truncated. No paid inference or new `.env` setting is needed. Batched encoding times do not measure per-query service latency.
 
+## Running the M5 search service
+
+The operator must publish a validated corpus first using the normalized import/publication functions in the data-preparation section. The ingestion CLI and Docker packaging are M6 work. M5 never fetches a caller-provided URL or accepts a filesystem path in a search request.
+
+Copy `service-config.example.json` to the ignored `service-config.json` and configure permitted corpus IDs and a matching `SearchPolicy` for each. The example's `demo` policy expects a document → passage tree. Its limits are illustrative fixtures, not measured production capacity. Branch budgets must match the hierarchy. `corpus_root` resolves relative to the configuration file; API requests resolve only IDs listed in `policies`.
+
+Add `APP_API_KEY` to the private `.env` or export it in the environment. Use a separate random application credential of at least 32 characters; it must differ from `OPENROUTER_API_KEY`. Generate a value locally with a password manager or `secrets.token_urlsafe(32)` and keep it out of source control and shell history. The service loads only the explicit environment file, with exported variables taking precedence, without shell execution/interpolation or environment mutation. No real `.env` values are created or changed by this implementation.
+
+```bash
+conda activate decision_RAG_IR
+aikido-python -m pip install -r requirements.txt
+cp service-config.example.json service-config.json
+```
+
+After publishing the configured corpus and filling in the private credentials, start one process:
+
+```bash
+python -m decisionrag.service --config service-config.json --env-file .env
+```
+
+The default listener is `127.0.0.1:8000`; `--host` and `--port` allow explicit binding changes. The entry point uses one Uvicorn worker. Put a publicly reachable service behind an HTTPS reverse proxy and apply appropriate connection/request limits there; application admission bounds searches, not all TCP connections. These shared limits are process-local. Do not launch multiple workers/replicas until provider quotas are coordinated. OpenRouter key limits remain the billing backstop; query/call/concurrency bounds are not a dollar cap.
+
+Health checks are local and free of provider calls:
+
+```bash
+curl http://127.0.0.1:8000/health/live
+curl http://127.0.0.1:8000/health/ready
+```
+
+Liveness returns 200 while the process is running. Readiness returns 200 only while accepting searches with available validated snapshots; otherwise 503. Missing/corrupt active corpus files produce an actionable operator log naming the failed path. Readiness exposes no corpus names, filesystem paths, credentials, or provider state. It can remain ready during a provider outage; observe provider failure logs separately.
+
+The client sends `Authorization: Bearer <APP_API_KEY>` with `POST /v1/search`, JSON content type, and this body:
+
+```json
+{"corpus_id":"demo","query":"How do I replace my membership card?","top_k":10}
+```
+
+A local client example reads the application credential interactively rather than embedding it in command arguments or shell history. A real search invokes the paid backend:
+
+```bash
+python - <<'PY'
+import getpass
+import json
+import httpx
+
+key = getpass.getpass("Application API key: ")
+response = httpx.post("http://127.0.0.1:8000/v1/search",
+                      headers={"Authorization": "Bearer " + key},
+                      json={"corpus_id": "demo", "query": "How do I replace my membership card?", "top_k": 10},
+                      timeout=40)
+response.raise_for_status()
+print(json.dumps(response.json(), indent=2, ensure_ascii=False))
+PY
+```
+
+The response contains `request_id`, `corpus_id`, `corpus_revision`, and `results`. Each result includes explicit rank, original document/passage IDs, title, section path, exact text, and source locator. No model probabilities, navigation traces, tokens, or cost details are returned. Search responses and errors use `Cache-Control: no-store`. The request ID is also in `X-Request-ID`. The API is stateless: caller history, recent pages, model/endpoint changes, and policy overrides are rejected as extra fields.
+
+Authentication runs before body parsing. Invalid/oversized/forbidden input incurs no model calls. Missing/invalid app credentials return 401, disallowed corpus IDs 403, body overflow 413, non-JSON media 415, invalid fields 422, admission overload 429 with `Retry-After`, invalid judgments 502, missing corpus/provider/local budget failure 503, and search deadlines 504. Failed searches return an error object and request ID, never a partial successful ranking. A genuinely empty corpus returns a successful empty result without inference. Client disconnect handling cancels work and uses an internal 499 response after the caller has gone.
+
+`max_active_searches` caps admitted searches, including clients still sending bodies. Excess work is rejected immediately. `max_upstream_requests` caps complete HTTP attempts across all searches and retries; permits are released during retry backoff. The per-attempt timeout also includes waiting for that permit. `search_timeout` covers body reads, limiter waits, retries, and retrieval. On shutdown, Uvicorn stops accepting connections and waits within `shutdown_grace`; lifespan stops application admissions, drains/cancels tracked jobs, and closes the shared client after their cleanup. Each admitted search opens and retains one read-only corpus revision until done.
+
+The entry point configures UTC ISO timestamps for application/server logs, disables access logs and HTTP client per-request INFO logs, and never prints server-side data. Errors report corrective actions and sanitized exception types, HTTP status, SSL reason/errno, and failed transport phases. They exclude raw error messages, credentials, query text, request bodies, and full trace-info dictionaries. Error logs are bounded to ten per second with suppressed counts; shutdown emits aggregate counters. Keep operator logs protected. These controls address OWASP broken-access-control, resource-exhaustion, and information-disclosure risks; they do not establish production capacity or resolve the observed TLS defect.
+
+M5 validation uses HTTPX ASGI requests and injected provider MockTransport, covering core/API source equivalence, authentication/input rejection, actual streamed byte limits, body deadlines, empty/missing corpora, concurrent admissions/global limits, retry backoff, caller cancellation/disconnect, provider-error sanitization, and graceful/forced shutdown. No live inference or listener/container validation is claimed by those tests.
+
 ## Server deployment
 
-The confirmed deployment target is a Docker container on one Linux server, serving one trusted application and one shared corpus. The proposed implementation uses one asynchronous FastAPI/ASGI process, a persistent local volume for corpus revisions, HTTPS at a trusted reverse proxy, and separately supplied application and OpenRouter credentials. The eventual corpus and its capacity/freshness requirements are unknown; operator-run complete-snapshot builds remain the initial update proposal.
+The confirmed deployment target is a Docker container on one Linux server, serving one trusted application and one shared corpus. M5 implements one asynchronous FastAPI/ASGI process with separate application/OpenRouter credentials. M6 still needs the container, persistent local corpus volume, reverse-proxy integration, operator ingestion CLI, and update/restart validation. The eventual corpus and its capacity/freshness requirements are unknown; operator-run complete-snapshot builds remain the initial update proposal.
 
 Run as a non-root user. Give the query process read-only access to published corpus data; the operator's ingestion process owns writes. Keep secrets outside the image and repository. Use safe-chain for supported dependency commands in the build and development environments, pin versions, and check the built image before deployment. Do not enable multiple worker processes or replicas until the upstream quota has a coordinated or partitioned budget.
 

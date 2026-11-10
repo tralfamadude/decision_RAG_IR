@@ -1,6 +1,6 @@
 # Backlog
 
-Updated: 2026-11-08. Target: a runnable server-side search engine. See [DESIGN.md](DESIGN.md) for proposed contracts and acceptance checks. Benchmarks validate the same core used by the service.
+Updated: 2026-11-09. Target: a runnable server-side search engine. See [DESIGN.md](DESIGN.md) for contracts and acceptance checks. Benchmarks validate the same core used by the service.
 
 ## Decisions
 
@@ -16,7 +16,7 @@ Updated: 2026-11-08. Target: a runnable server-side search engine. See [DESIGN.m
 
 ## Implementation order
 
-- All 102 project tests and five one-shot recovery/metric tests pass in `decision_RAG_IR` inside the sandbox. M4's original report retains all 38 transport failures. A separate recovery completed those entries with original pre-query memory and preserved every successful original result. Validation recovered Recall@1/5/10 is 48.24/78.04/85.10% for binary and 54.51/81.18/84.71% for choice, versus 25.49/58.82/70.59% for a new matched E5-base-v2 baseline. Precision, MRR, and nDCG also match NIST's evaluator. Total accounted paid spend is USD 3.803452716 within the USD 4 allowance; E5 ran offline on CPU. Next: M5's authenticated search/health API; the TLS root cause remains open. See `docs/reports/m4-recovery-and-baselines-2026-11-08.md`.
+- M5 implements the authenticated stateless search API, local health endpoints, strict input/body bounds, process-wide admission/upstream limits, end-to-end deadlines, disconnect handling, and bounded shutdown. Its ASGI tests use mocked provider HTTP inside the sandbox; M5 adds no paid inference or deployment. M4's recovered accuracy and USD 3.803452716 cumulative spend remain recorded in `docs/reports/m4-recovery-and-baselines-2026-11-08.md`. Next: M6's operator ingestion CLI, Docker packaging, and ingest/update/restart acceptance flow. The underlying TLS defect and production capacity targets remain open.
 - [x] M1: Red/green tests for canonical data, evidence mapping, SQLite snapshot publication/reload, manifests, and evaluation metrics.
 - [x] M2 offline: Red/green tests for OpenRouter Decisions serialization, typed response validation, bounded retries/deadlines, cancellation, model identity, and safe credential loading. Provide `.env.example` and an opt-in synthetic contract command.
 - [x] M2 live: Synthetic binary and choice requests passed with `typesafe/jev-1.13-20260917` through TypeSafe, including response IDs and usage/cost reporting. Local report: `runs/m2-contract-2026-11-05/report.json`. Production quotas and effective request/token limits remain unverified.
@@ -27,7 +27,7 @@ Updated: 2026-11-08. Target: a runnable server-side search engine. See [DESIGN.m
 - [x] M4 full live comparison: Complete the frozen 70/255-query binary/choice pilot against matching BM25 query IDs within the approved USD 4 allowance. Preserve development failures/charges separately, freeze the corrected choice ceiling before validation, and report failures, pruning, timing/cost, deviations, and paired dialogue-level intervals. Local artifacts: `runs/m4-full-v2-2026-11-06/`.
 - [x] Recover all 38 originally transport-failed entries using exact cached judgments and original page memory, without changing the original report or subsequent contexts. Report first successful recovery results separately and account for all retry work.
 - [x] Add an untuned E5-base-v2 baseline on the exact frozen corpus/query IDs, using pinned local safetensors, standard pooling/cosine scoring, explicit truncation counts, and paired dialogue intervals. Verify Precision@1/5/10, MRR@20, MAP, recall, and nDCG with NIST's evaluator.
-- [ ] M5: Red/green tests for authenticated search/health endpoints, core/API equivalence, process-wide upstream limits, deadlines, and cancellation; implement the HTTP service.
+- [x] M5: Red/green tests for authenticated search/health endpoints, core/API equivalence, process-wide upstream limits including retries, body/search deadlines, caller cancellation/disconnect, and drain/cancel shutdown. Implement the HTTP service, secret-free operator config example, separate application credential, and UTC/sanitized/rate-bounded logging.
 - [ ] M6: Verify ingestion/publication while serving, revision consistency, update/delete visibility, and restart persistence; provide Docker packaging and operating instructions for one Linux server.
 - [ ] Include `LICENSE` in source/image artifacts and set package metadata to MIT; retain third-party notices and exclude credentials, downloaded corpora, and private traces from releases.
 - [ ] M7: If SciFact is selected, build and audit the offline hierarchy; add E5 dense comparison and evaluate tree versus flat scoring.

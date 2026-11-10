@@ -1,0 +1,21 @@
+{
+  "corpus_root": "corpora",
+  "policies": {
+    "demo": {
+      "branch_budgets": [5],
+      "max_request_bytes": 64000,
+      "max_stage_candidates": 5000,
+      "max_calls": 100,
+      "max_concurrency": 4,
+      "choice_size": 0
+    }
+  },
+  "max_active_searches": 4,
+  "max_upstream_requests": 4,
+  "max_query_chars": 4000,
+  "max_body_bytes": 20000,
+  "search_timeout": 30.0,
+  "shutdown_grace": 5.0,
+  "upstream_attempts": 3,
+  "upstream_timeout": 15.0
+}

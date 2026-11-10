@@ -1,6 +1,6 @@
 # DecisionRAG implementation design
 
-Status: M1–M4 complete through 2026-11-08, with 102 passing project tests. The original pilot retains its 38 transport failures. A separate recovery and matched E5-base-v2 comparison are documented in `docs/reports/m4-recovery-and-baselines-2026-11-08.md`; recovered choice Recall@1 is 54.51% versus E5's 25.49% on the same 255 validation queries. Recovery preserves original query memory and does not replace the frozen original report. Total accounted paid spend is USD 3.803452716 under the approved USD 4 allowance; E5 used local CPU inference. M5's HTTP service is next. Production quotas, general request/token limits, concurrent capacity, and the underlying TLS defect remain unresolved.
+Status: M1–M5 implemented through 2026-11-09. M5 adds the authenticated stateless HTTP service with local health, explicit operator policy, bounded admissions/upstream calls, deadlines, cancellation/disconnect cleanup, and graceful shutdown; validation uses in-process ASGI requests and mocked provider HTTP. M4's original failures and separate recovery/E5 comparison remain in `docs/reports/m4-recovery-and-baselines-2026-11-08.md`. Recovered choice Recall@1 is 54.51% versus E5's 25.49% on the same 255 queries. Paid spend remains USD 3.803452716; M5 makes no paid test calls. M6's ingestion CLI/container/restart acceptance flow is next. Live deployment, production quotas/capacity, general request/token limits, and the underlying TLS defect remain unresolved.
 
 Build a server-side search engine that navigates document hierarchies using Jev through OpenRouter and returns ranked source passages. Ingest documents, persist a searchable hierarchy, and expose a query API. A small MultiDoc2Dial experiment checks architectural fidelity and establishes a regression baseline; reproducing the entire paper is not a prerequisite for the service.
 
@@ -89,7 +89,7 @@ Changed documents and deletions appear in the next complete snapshot. New reques
 
 ## Search service contract
 
-Proposed HTTP surface:
+Implemented M5 HTTP surface:
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -109,9 +109,13 @@ The initial service is stateless across searches. Paper-specific dialogue histor
 
 Use an application credential distinct from `OPENROUTER_API_KEY`, authenticated over HTTPS, for the trusted application. That credential grants search access to the shared corpus. Only configured corpus identifiers resolve to storage; the request cannot select filesystem paths, model endpoints, credentials, prompts, or navigation budgets. Bound query length and `top_k` (proposed range 1–20); reject invalid input before model calls. Keep ingestion and revision activation in the operator CLI initially.
 
+The service reads a separate `APP_API_KEY` of at least 32 characters and explicit operator JSON settings. Authentication precedes body parsing. The actual streamed body is byte-bounded, query fields use strict types with extra fields forbidden, and `top_k` is 1–20. Application keys and upstream keys cannot be equal. Search responses/errors carry a generated request ID and `Cache-Control: no-store`. Health endpoints expose minimal status without authentication or paid calls; readiness checks the configured local snapshots rather than provider reachability.
+
 Return explicit errors: 401 for missing/invalid credentials, 403 for a disallowed corpus, 422 for invalid query input, 429 for admission limits, 502 for invalid upstream judgments, 503 for unavailable corpus/provider, and 504 for the request deadline. A failed stage returns an error with a request ID, not a successful empty or partial ranking. A valid empty corpus may return an empty result set without inference. Error bodies must not expose secrets or upstream request text.
 
 At startup, open the shared HTTP client and initialize the corpus reader and global limits. At shutdown, stop admitting requests, drain within a deadline, cancel remaining work, and close resources. Use FastAPI's lifespan mechanism for this ownership. [FastAPI lifecycle](https://fastapi.tiangolo.com/advanced/events/)
+
+M5 captures a fresh read-only snapshot reader per search and closes it after retrieval or cancellation. A process-owned client facade holds one global permit around each complete HTTP attempt, releasing it during retry backoff. Admission rejects excess searches immediately with 429. The whole-search deadline includes body reads, limiter waits, retries, and retrieval. The server entry point uses one worker and bounds Uvicorn's shutdown wait; lifespan independently drains/cancels tracked jobs before closing the client. An observed client disconnect cancels retrieval and uses an internal 499 response for cleanup. Oversized bodies return 413; unsupported content types return 415. Missing local corpus files keep readiness at 503 without paid probes; invalid configuration/credentials prevent startup.
 
 ## Retrieval behavior
 
