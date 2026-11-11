@@ -1,6 +1,6 @@
 # DecisionRAG implementation design
 
-Status: M1–M6 implemented through 2026-11-10. M6 adds the operator full-snapshot ingestion CLI, MIT source/wheel metadata, and non-root Docker packaging with Safe Chain build installs. Real HTTP/process acceptance in the Linux/arm64 test image verifies revision isolation, updates/deletions, invalid-import safety, and restart persistence using a mock provider; separate release containers reopen persistent read-only corpus mounts. The 139-test suite passes with environment-specific optional skips. No M5/M6 API charges or external deployment occurred. M4's recovered choice Recall@1 remains 54.51% versus E5's 25.49% on the same 255 queries; the historical USD 3.803452716 checkpoint and limitations are in `docs/reports/m4-recovery-and-baselines-2026-11-08.md`. Next: public-preview README/CI/history review and the user's clean-checkout verification. External host/proxy validation, production quotas/capacity, general request/token limits, and the TLS origin remain unresolved.
+Status: M1–M6 implemented through 2026-11-10. M6 adds the operator full-snapshot ingestion CLI, MIT source/wheel metadata, and non-root Docker packaging with Safe Chain build installs. Real HTTP/process acceptance in the Linux/arm64 test image verifies revision isolation, updates/deletions, invalid-import safety, and restart persistence using a mock provider; separate release containers reopen persistent read-only corpus mounts. The 142-test suite passes with environment-specific optional skips. No M5/M6 API charges or external deployment occurred. M4's recovered choice Recall@1 remains 54.51% versus E5's 25.49% on the same 255 queries; the historical USD 3.803452716 checkpoint and limitations are in `docs/reports/m4-recovery-and-baselines-2026-11-08.md`. Next: public-preview README/CI/history review and the user's clean-checkout verification. External host/proxy validation, production quotas/capacity, general request/token limits, and the TLS origin remain unresolved.
 
 Build a server-side search engine that navigates document hierarchies using Jev through OpenRouter and returns ranked source passages. Ingest documents, persist a searchable hierarchy, and expose a query API. A small MultiDoc2Dial experiment checks architectural fidelity and establishes a regression baseline; reproducing the entire paper is not a prerequisite for the service.
 
@@ -93,6 +93,9 @@ Implemented M5 HTTP surface:
 
 | Endpoint | Behavior |
 | --- | --- |
+| `GET /` | Browser search shell without embedded credentials or corpus data; authentication is supplied interactively. |
+| `GET /assets/{name}` | Only the packaged script and stylesheet, with restrictive browser security headers. |
+| `GET /v1/corpora` | Authenticated configured corpus IDs and query length limit; no corpus/provider probe. |
 | `POST /v1/search` | Authenticate, resolve the authorized corpus and active revision, validate the query and result count, run retrieval, and return ranked source passages. |
 | `GET /health/live` | Process health, with no model call. |
 | `GET /health/ready` | Reports whether configuration and an active validated corpus are available; does not incur paid inference. |

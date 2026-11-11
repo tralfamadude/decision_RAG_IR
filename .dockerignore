@@ -7,6 +7,10 @@
 !LICENSE
 !decisionrag/
 !decisionrag/*.py
+!decisionrag/web/
+!decisionrag/web/*.html
+!decisionrag/web/*.js
+!decisionrag/web/*.css
 !examples/
 !examples/*.jsonl
 !tests/

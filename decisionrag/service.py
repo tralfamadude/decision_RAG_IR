@@ -11,6 +11,7 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from importlib.resources import files
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ from dotenv import dotenv_values
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.requests import ClientDisconnect
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from .config import load_api_key
 from .data import Query
@@ -250,6 +251,46 @@ def create_app(settings: ServiceSettings, *, transport=None):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
+    browser_headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; "
+                                 "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
+    browser_files = {name: files('decisionrag').joinpath('web', name).read_text(encoding='utf-8')
+                     for name in ('index.html', 'search.js', 'styles.css')}
+
+    def access_error(request, request_id):
+        """Apply the same authentication and lifecycle boundary to search and corpus discovery."""
+        credentials = request.headers.getlist('authorization')
+        parts = credentials[0].split() if len(credentials) == 1 else []
+        if len(parts) != 2 or parts[0].lower() != 'bearer' or not hmac.compare_digest(parts[1].encode(), settings.app_key.encode()):
+            return failure(401, 'unauthorized', 'A valid application credential is required.', request_id)
+        runtime = getattr(app.state, 'runtime', None)
+        if runtime is None or not runtime.accepting:
+            return failure(503, 'service_unavailable', 'The search service is unavailable.', request_id)
+        return None
+
+    @app.get('/')
+    async def browser():
+        """Serve a secret-free search shell; configured corpus IDs require authentication."""
+        return Response(browser_files['index.html'], media_type='text/html', headers=browser_headers)
+
+    @app.get('/assets/{name}')
+    async def browser_asset(name: str):
+        """Serve only the two packaged browser assets, without accepting filesystem paths."""
+        media = {'search.js': 'text/javascript', 'styles.css': 'text/css'}
+        if name not in media:
+            return Response(status_code=404, headers=browser_headers)
+        return Response(browser_files[name], media_type=media[name], headers=browser_headers)
+
+    @app.get('/v1/corpora')
+    async def corpora(request: Request):
+        """List permitted identifiers and the query limit without loading corpora or contacting the provider."""
+        error = access_error(request, uuid4().hex)
+        if error is not None:
+            return error
+        return JSONResponse({'corpus_ids': sorted(settings.policies), 'max_query_chars': settings.max_query_chars},
+                            headers={'Cache-Control': 'no-store'})
+
     @app.get('/health/live')
     async def live():
         """Report process liveness without configuration or provider disclosures."""
@@ -266,13 +307,10 @@ def create_app(settings: ServiceSettings, *, transport=None):
     async def handle(request: Request):
         """Authenticate before parsing and reject overload before allocating retrieval work."""
         request_id = uuid4().hex
-        credentials = request.headers.getlist('authorization')
-        parts = credentials[0].split() if len(credentials) == 1 else []
-        if len(parts) != 2 or parts[0].lower() != 'bearer' or not hmac.compare_digest(parts[1].encode(), settings.app_key.encode()):
-            return failure(401, 'unauthorized', 'A valid application credential is required.', request_id)
-        runtime = getattr(app.state, 'runtime', None)
-        if runtime is None or not runtime.accepting:
-            return failure(503, 'service_unavailable', 'The search service is unavailable.', request_id)
+        error = access_error(request, request_id)
+        if error is not None:
+            return error
+        runtime = app.state.runtime
         if len(runtime.jobs) >= settings.max_active_searches:
             runtime.counts['rejected'] += 1
             return failure(429, 'overloaded', 'Too many searches are in progress. Retry later.', request_id)

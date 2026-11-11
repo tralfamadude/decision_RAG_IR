@@ -75,6 +75,54 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.json()['request_id'], response.headers['x-request-id'])
         self.assertEqual(self.calls, [])
 
+    async def test_browser_page_and_assets_are_public_but_contain_no_credentials_or_corpus_data(self):
+        """The browser shell is free to load and cannot expose operator secrets or private configuration."""
+        _, client = await self.open_app()
+        for path, content_type in (('/', 'text/html'), ('/assets/search.js', 'text/javascript'),
+                                   ('/assets/styles.css', 'text/css')):
+            with self.subTest(path=path):
+                response = await client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.headers['content-type'].startswith(content_type))
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+                self.assertEqual(response.headers['x-content-type-options'], 'nosniff')
+                self.assertEqual(response.headers['referrer-policy'], 'no-referrer')
+                self.assertEqual(response.headers['x-frame-options'], 'DENY')
+                self.assertIn("frame-ancestors 'none'", response.headers['content-security-policy'])
+                self.assertNotIn("'unsafe-inline'", response.headers['content-security-policy'])
+                for private in (APP_KEY, UPSTREAM_KEY, str(self.root)):
+                    self.assertNotIn(private, response.text)
+        page = await client.get('/')
+        self.assertIn('Application key', page.text)
+        self.assertIn('type="password"', page.text)
+        self.assertIn('may incur charges', page.text)
+        self.assertEqual(self.calls, [])
+
+    async def test_browser_corpus_list_requires_authentication_and_reveals_only_permitted_ids_and_query_limit(self):
+        """Only authenticated callers can discover configured corpus IDs; discovery never probes the provider."""
+        app, client = await self.open_app()
+        for headers in ({}, {'Authorization': 'Bearer wrong'},
+                        [('Authorization', 'Bearer ' + APP_KEY), ('Authorization', 'Bearer ' + APP_KEY)]):
+            response = await client.get('/v1/corpora', headers=headers)
+            self.assertEqual(response.status_code, 401)
+            self.assertNotIn('demo', response.text)
+        response = await client.get('/v1/corpora', headers={'Authorization': 'Bearer ' + APP_KEY})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'corpus_ids': ['demo'], 'max_query_chars': 1000})
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        self.assertEqual(self.calls, [])
+        app.state.runtime.accepting = False
+        response = await client.get('/v1/corpora', headers={'Authorization': 'Bearer ' + APP_KEY})
+        self.assertEqual(response.status_code, 503)
+
+    async def test_browser_asset_routes_do_not_expose_arbitrary_package_files(self):
+        """The asset whitelist prevents traversal and source/configuration downloads."""
+        _, client = await self.open_app()
+        for path in ('/assets/service.py', '/assets/index.html', '/assets/%2e%2e%2fservice.py', '/.env'):
+            response = await client.get(path)
+            self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.calls, [])
+
     async def test_invalid_queries_and_policy_overrides_make_no_model_calls(self):
         app, client = await self.open_app()
         for changes in ({'query': ''}, {'query': '   '}, {'query': 1}, {'query': 'x' * 1001},

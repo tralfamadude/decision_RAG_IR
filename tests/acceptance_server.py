@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--hold-directory', type=Path, required=True)
     args = parser.parse_args()
     settings = load_settings(args.config, args.hold_directory / 'absent.env')
@@ -30,7 +31,7 @@ def main():
             'usage': {'input_tokens': 10, 'output_tokens': 1, 'cost': 0},
             'answers': {key: {'type': 'noul', 'noul': .9} for key in body['questions']}})
 
-    uvicorn.run(create_app(settings, transport=httpx.MockTransport(provider)), host='127.0.0.1',
+    uvicorn.run(create_app(settings, transport=httpx.MockTransport(provider)), host=args.host,
                 port=args.port, workers=1, access_log=False, timeout_graceful_shutdown=settings.shutdown_grace)
 
 

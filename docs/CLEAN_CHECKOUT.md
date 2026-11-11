@@ -30,7 +30,7 @@ decisionrag --help
 decisionrag-serve --help
 ```
 
-The current suite discovers 139 tests. The two real-socket/container tests skip on the host. Three additional tensor tests skip if optional PyTorch is absent. Every other test must pass. No test needs a real API key, `.env`, downloaded corpus, or E5 model. Host tests run inside the normal sandbox; Safe Chain installs may require escalation for its local proxy.
+The current suite discovers 142 tests. The two real-socket/container tests skip on the host. Three additional tensor tests skip if optional PyTorch is absent. Every other test must pass. No test needs a real API key, `.env`, downloaded corpus, or E5 model. Host tests run inside the normal sandbox; Safe Chain installs may require escalation for its local proxy.
 
 ## 3. Run the isolated Linux acceptance sequence
 
@@ -47,7 +47,7 @@ docker run --rm --network none --entrypoint python decision-rag-ir:local --versi
 docker run --rm --network none --entrypoint decisionrag decision-rag-ir:local --help
 ```
 
-Expect 139 discovered tests, with only the three optional tensor tests skipped. In particular, both `ContainerAcceptanceTests` must execute and pass. They use the installed package outside its source checkout, launch real Uvicorn processes, authenticate real HTTP requests, hold an old search across publication, verify exact updated source text/deletions, reject an invalid replacement without damaging the active revision, and restart the server against the same persisted corpus. They also check the production service entry point starts and answers local health/unauthorized requests without a paid provider probe. The release image excludes the test helper.
+Expect 142 discovered tests, with only the three optional tensor tests skipped. In particular, both `ContainerAcceptanceTests` must execute and pass. They use the installed package outside its source checkout, launch real Uvicorn processes, authenticate real HTTP requests, hold an old search across publication, verify exact updated source text/deletions, reject an invalid replacement without damaging the active revision, and restart the server against the same persisted corpus. They also check the production service entry point starts and answers local health/unauthorized requests without a paid provider probe. The release image excludes the test helper.
 
 ## 4. Try the operator commands without inference
 
@@ -68,6 +68,8 @@ This phase contacts OpenRouter and consumes the operator's credits. First reconc
 Copy `.env.example` to `.env` and `service-config.example.json` to `service-config.json` only when those local files do not already exist. Set a valid private `OPENROUTER_API_KEY` and a separate random `APP_API_KEY` of at least 32 characters; restrict `.env` to mode 600. Both local files are ignored. Start with the published `demo` fixture and follow [the service instructions](../OPERATIONS.md#running-the-m5-search-service), or [the Docker instructions](../OPERATIONS.md#running-the-m6-container).
 
 From a second terminal, confirm `/health/live` and `/health/ready` return 200 and an unauthenticated search returns 401. Then use the authenticated Python client example in operations with `top_k=20` and a membership-card query. Capture its `corpus_revision` and source IDs. Publish V1, search, publish V2, search, stop/restart the service with the same corpus directory, and search again. Expect V1's IDs `{replacement, hours, parking-lot}`, then V2's `{replacement, booking}`; the V2 revision/text must persist after restart. The fixture's policy retains all two documents and their passages, so this check verifies source/update behavior rather than model relevance quality. Keep each search within configured deadlines/retry limits; retain sanitized diagnostics if the provider fails.
+
+The browser alternative is the root service URL. Enter the separate `APP_API_KEY`, click **Load corpora**, choose `demo`, and search with a maximum of 20 passages. Verify the same source IDs/revision before and after publication/restart. Follow [the manual browser checks](BROWSER_CHECK.md); `hold` is a synchronization query only on the disposable mock-provider server, not on a real service. Do not launch/control Chrome automatically during this session.
 
 ## 6. Record the result
 

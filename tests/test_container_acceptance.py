@@ -94,6 +94,11 @@ class ContainerAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.publish(EXAMPLES / 'demo-v1.jsonl').returncode, 0)
         process, base = self.start(mock_provider=False)
         self.assertEqual(httpx.get(base + '/health/live', trust_env=False).json(), {'status': 'live'})
+        page = httpx.get(base + '/', trust_env=False)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Application key', page.text)
+        for asset in ('search.js', 'styles.css'):
+            self.assertEqual(httpx.get(base + '/assets/' + asset, trust_env=False).status_code, 200)
         response = httpx.post(base + '/v1/search', json={'corpus_id': 'demo', 'query': 'cards'}, trust_env=False)
         self.assertEqual(response.status_code, 401)
         self.stop(process)

@@ -22,3 +22,6 @@ include-package-data = false
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.package-data]
+decisionrag = ["web/*.html", "web/*.js", "web/*.css"]
