@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "decision-RAG-IR"
+version = "0.1.0"
+description = "Hierarchical passage retrieval using Jev through OpenRouter"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["dependencies"]
+
+[project.scripts]
+decisionrag = "decisionrag.cli:main"
+decisionrag-serve = "decisionrag.service:main"
+
+[tool.setuptools]
+packages = ["decisionrag"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}

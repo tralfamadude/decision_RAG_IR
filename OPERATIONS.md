@@ -1,6 +1,6 @@
 # Operations
 
-Status: M1–M5 implemented, revised 2026-11-09. The HTTP service is tested through in-process ASGI requests with mocked upstream HTTP, including concurrency, deadlines, disconnects, and shutdown. A live network listener/container has not been validated here. The original pilot and its separate recovered/E5 comparison remain in [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md); paid spend remains USD 3.803452716 because M5 tests make no paid calls. The target remains an MIT-licensed server-side search engine serving one trusted application over a shared corpus in Docker on one Linux server. M6's operator ingestion CLI and Docker/update/restart acceptance flow are next.
+Status: M1–M6 implemented, revised 2026-11-10. M6 adds the operator ingestion CLI, MIT package metadata, and Docker packaging. Validation includes real HTTP listeners and process restarts inside the non-root Linux/arm64 test image, with a mocked provider and external networking disabled. The release image also reopens an updated persistent corpus through a read-only bind mount in a new container. An external Linux server, reverse-proxy TLS termination, production capacity, and the upstream TLS origin remain unvalidated. The original pilot and separate recovered/E5 comparison remain in [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md); M5/M6 checks incur no API charges. Next: public-preview README/CI/history review and the user's [fresh-session checkout verification](docs/CLEAN_CHECKOUT.md).
 
 ## Development environment
 
@@ -14,11 +14,12 @@ conda activate decision_RAG_IR
 python --version
 ```
 
-Only run `conda create` if the environment is absent. Install M2's pinned HTTPX and dotenv dependencies through Safe Chain into the activated project environment:
+Only run `conda create` if the environment is absent. Install the pinned runtime and build dependencies, then the local package, through Safe Chain into the activated project environment:
 
 ```bash
 conda activate decision_RAG_IR
-aikido-python -m pip install -r requirements.txt
+aikido-python -m pip install -r requirements.txt setuptools==84.2.1
+aikido-python -m pip install --no-build-isolation --no-deps .
 ```
 
 The user clarified that Safe Chain's container requirement applies to the application's Docker container, not Codex's execution sandbox. Package installation uses Safe Chain outside the sandbox when required; tests use the activated environment's regular Python inside the sandbox. Safe Chain's Python wrapper cannot start in this sandbox because its local proxy listener receives `listen EPERM` on `127.0.0.1`. No wrapper bypass is needed for the authorized test workflow.
@@ -28,9 +29,9 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-The project tests use mocked HTTP and do not read the real `.env` or consume API credits. Red runs precede each implementation. Three optional tensor tests skip when PyTorch is absent. `requirements.txt` pins HTTPX/dotenv plus FastAPI, Uvicorn, and their resolved runtime dependencies. Safe Chain installed the M5 packages outside the sandbox in `decision_RAG_IR`, preserving prior pins; the API tests run inside the sandbox. E5's optional model dependencies remain in `requirements-benchmark.txt` and are unnecessary for serving search.
+The project tests use mocked HTTP and do not read the real `.env` or consume API credits. Red runs precede each implementation. The current suite discovers 139 tests; two real-socket/process tests run only in the opt-in Linux test image, and three optional tensor tests skip when PyTorch is absent. Host validation passed 137 tests with two container-only skips; Linux container validation passed 136 with three tensor-only skips. `requirements.txt` pins HTTPX/dotenv plus FastAPI, Uvicorn, and their resolved runtime dependencies. Safe Chain installs run outside the sandbox in `decision_RAG_IR`; host tests run inside the sandbox. E5's optional model dependencies remain in `requirements-benchmark.txt` and are unnecessary for serving search.
 
-Use Safe Chain for supported dependency installation commands and in the future application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
+Use Safe Chain for supported dependency installation commands and in the application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
 Write UTF-8 files with LF line endings. Keep code changes unstaged and uncommitted until explicitly requested.
 
@@ -77,6 +78,24 @@ PY
 For an actual import, open the input path with `encoding="utf-8"`, pass the stream to `import_jsonl`, and use the persistent corpus root with `publish_corpus`. Record dataset revision/checksums in `source_manifest` and normalization/build settings in `build_config`. Manifests record schema and revision identity, counts, validation status, and deterministic hierarchy/config hashes. The hashes identify build inputs; they are not signatures against an operator altering stored files.
 
 `validate_qrels(labels, prepared.nodes)` checks evidence references separately from queries and storage. `retrieval_metrics(ranking, qrels, k=...)` computes Recall, Hit, and linear-gain nDCG. Duplicate ranked IDs earn gain once and still consume rank positions. A query with no positive qrels returns `None`; an empty ranking with positive qrels returns zeros. Aggregate failure denominators and benchmark reports belong to the later evaluation runner.
+
+## Operator ingestion CLI
+
+After installing the local package, publish a complete normalized JSONL snapshot:
+
+```bash
+decisionrag ingest --input examples/demo-v1.jsonl --corpus-root corpora --corpus-id demo
+```
+
+`python -m decisionrag.cli ingest` is the equivalent module command. No credentials, model call, or downloaded dataset are needed. Success emits one JSON receipt with `corpus_id`, `revision_id`, `document_count`, and `node_count`; the manifest records the SHA-256 of the exact UTF-8 input bytes and normalization version. Invalid input, filesystem/SQLite failures, or publication errors return status 1 with an operator error naming the input and corpus path. Raw malformed records and exception messages are not logged.
+
+Run exactly one publisher per corpus at a time. Each input replaces the complete corpus: include every document that should remain. Omitting documents/passages deletes them from the new active snapshot; an empty file intentionally publishes an empty corpus. The synthetic `examples/demo-v2.jsonl` demonstrates an updated stable passage ID, a removed document/passage, and a new document. Use the demo commands only against their own demonstration corpus:
+
+```bash
+decisionrag ingest --input examples/demo-v2.jsonl --corpus-root corpora --corpus-id demo
+```
+
+Existing searches retain their original revision; new searches see the activated revision without a service restart. Failure before activation preserves the previous corpus. A final directory-sync failure after activation can leave durability uncertain: inspect `ACTIVE` before retrying. Old revisions and failed-build artifacts are retained; the command never prunes, rolls back, or edits published revisions. Ingestion validates hierarchy/provenance but does not guarantee provider token fit; evidence is never truncated. The JSONL fixtures are original synthetic MIT project examples, separate from the supplied public-dataset Jev request/score examples. Follow [the clean-checkout sequence](docs/CLEAN_CHECKOUT.md) in the user's fresh session.
 
 ## Binary retrieval from a source checkout
 
@@ -226,7 +245,7 @@ The runner verifies model/source checksums, captures the frozen corpus and query
 
 ## Running the M5 search service
 
-The operator must publish a validated corpus first using the normalized import/publication functions in the data-preparation section. The ingestion CLI and Docker packaging are M6 work. M5 never fetches a caller-provided URL or accepts a filesystem path in a search request.
+The operator must publish a validated corpus first using the ingestion CLI above (or the normalized import/publication functions). The service never fetches a caller-provided URL or accepts a filesystem path in a search request.
 
 Copy `service-config.example.json` to the ignored `service-config.json` and configure permitted corpus IDs and a matching `SearchPolicy` for each. The example's `demo` policy expects a document → passage tree. Its limits are illustrative fixtures, not measured production capacity. Branch budgets must match the hierarchy. `corpus_root` resolves relative to the configuration file; API requests resolve only IDs listed in `policies`.
 
@@ -287,11 +306,54 @@ Authentication runs before body parsing. Invalid/oversized/forbidden input incur
 
 The entry point configures UTC ISO timestamps for application/server logs, disables access logs and HTTP client per-request INFO logs, and never prints server-side data. Errors report corrective actions and sanitized exception types, HTTP status, SSL reason/errno, and failed transport phases. They exclude raw error messages, credentials, query text, request bodies, and full trace-info dictionaries. Error logs are bounded to ten per second with suppressed counts; shutdown emits aggregate counters. Keep operator logs protected. These controls address OWASP broken-access-control, resource-exhaustion, and information-disclosure risks; they do not establish production capacity or resolve the observed TLS defect.
 
-M5 validation uses HTTPX ASGI requests and injected provider MockTransport, covering core/API source equivalence, authentication/input rejection, actual streamed byte limits, body deadlines, empty/missing corpora, concurrent admissions/global limits, retry backoff, caller cancellation/disconnect, provider-error sanitization, and graceful/forced shutdown. No live inference or listener/container validation is claimed by those tests.
+M5 validation uses HTTPX ASGI requests and injected provider MockTransport, covering core/API source equivalence, authentication/input rejection, actual streamed byte limits, body deadlines, empty/missing corpora, concurrent admissions/global limits, retry backoff, caller cancellation/disconnect, provider-error sanitization, and graceful/forced shutdown. M6 adds real Uvicorn listeners/process restarts in the Linux test image and read-only persistent corpus mounts in the release image. Reverse-proxy TLS termination, a remote deployment host, and production capacity remain unvalidated.
+
+## Running the M6 container
+
+Build against a local Docker daemon and run the offline test target:
+
+```bash
+docker build -t decision-rag-ir:local .
+docker build --target test -t decision-rag-ir:test .
+docker run --rm --network none --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=128m decision-rag-ir:test
+```
+
+The default release target contains the installed wheel, MIT license, secret-free config example, and synthetic fixtures. It runs as UID/GID `10001:10001`, with one service process. The Python base is pinned by multi-architecture digest; the Safe Chain 1.5.27 binary is checksum-verified from its versioned release. Exact Python runtime/build dependencies install through Safe Chain's `pip` shim inside the build stage. The final image omits Safe Chain/build caches and generated proxy CA keys, the source checkout, test harness, actual credentials, downloaded corpora/models, and private traces. Change dependencies by rebuilding through the protected build stage. No credentials are needed to build. `.dockerignore` allows only required code, metadata, tests, and synthetic/configuration examples into the context.
+
+The test target adds tests and enables the opt-in real-process/socket checks. It runs non-root with a read-only root filesystem and writable `/tmp`, with external networking disabled and a mock provider. Checks cover installed commands, real HTTP, old/new revisions during publication, invalid-input safety, exact updated source text/deletions, and process restart persistence. Uvicorn can re-raise SIGTERM after shutdown; the tests require its shutdown-complete log rather than assuming exit code zero. Linux/arm64 was validated through Docker Desktop. The base/Safe Chain pins support amd64 too, but amd64 execution and an external Linux host have not been tested here.
+
+For service operation, create an operator-owned corpus directory and a local `service-config.json` from the example if absent. Keep `corpus_root` as `corpora`, resolving to `/app/corpora` relative to the mounted `/app/service-config.json`. Publish with the host CLI above, or the image's operator command with a writable mount (the invoking non-root user must own the new directory):
+
+```bash
+mkdir -p corpora
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$PWD/corpora,dst=/app/corpora" \
+  --entrypoint decisionrag decision-rag-ir:local ingest \
+  --input /app/examples/demo-v1.jsonl --corpus-root /app/corpora --corpus-id demo
+```
+
+Ensure UID 10001 can read/traverse published corpus files and configuration; only the operator should have write access. Supply the separate keys through the private host `.env` using Docker's `--env-file`. Docker reads this file on the host; it is never copied or mounted into the image. Environment values remain accessible to the Docker administrator, so restrict Docker access and never attach raw inspection output to an issue.
+
+```bash
+docker run --detach --name decisionrag --restart unless-stopped \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,size=64m --stop-timeout 15 \
+  --env-file .env --publish 127.0.0.1:8000:8000 \
+  --mount "type=bind,src=$PWD/corpora,dst=/app/corpora,readonly" \
+  --mount "type=bind,src=$PWD/service-config.json,dst=/app/service-config.json,readonly" \
+  decision-rag-ir:local
+```
+
+Real searches need outbound HTTPS to OpenRouter; do not disable networking on the real service. Health/authentication rejection incur no provider calls. The Docker healthcheck probes local readiness, which can remain healthy during provider outages. Mount the entire corpus directory rather than `ACTIVE` so atomic replacement stays visible. A restart/new container with the same directory retains the active snapshot; the read-only service sees operator publications without restarting. Preserve old/in-use revisions. Stop/restart only your own container, allowing at least twice the configured `shutdown_grace` plus cleanup margin; the example's 15 seconds covers its five-second grace. See [Docker bind-mount semantics](https://docs.docker.com/engine/storage/bind-mounts/).
+
+On a public host, terminate HTTPS at the host reverse proxy and forward to the loopback publication. An Nginx `server` block can use `listen 443 ssl`, the operator's real certificate/key paths, `ssl_protocols TLSv1.2 TLSv1.3`, and `location / { proxy_pass http://127.0.0.1:8000; proxy_http_version 1.1; proxy_read_timeout 35s; proxy_next_upstream off; proxy_request_buffering off; }`. Preserve Authorization; avoid logging headers or bodies. Set body/connection limits appropriate to the application. Keep proxy timeouts above the search deadline and avoid automatic whole-search retries that can duplicate paid work. This is integration guidance, not a deployed/tested proxy configuration. Hostname/certificates and traffic targets remain operator decisions. See [Nginx proxy directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) and [TLS directives](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
+
+OWASP risks include information disclosure, supply-chain failures, and broken access control. These controls exclude secrets/private artifacts, protect dependency installs, and restrict the non-root reader to authenticated configured corpora and read-only storage. They do not replace the Git-history/hosted-artifact publication review or establish provider reliability, token capacity, or production throughput.
 
 ## Server deployment
 
-The confirmed deployment target is a Docker container on one Linux server, serving one trusted application and one shared corpus. M5 implements one asynchronous FastAPI/ASGI process with separate application/OpenRouter credentials. M6 still needs the container, persistent local corpus volume, reverse-proxy integration, operator ingestion CLI, and update/restart validation. The eventual corpus and its capacity/freshness requirements are unknown; operator-run complete-snapshot builds remain the initial update proposal.
+The confirmed deployment target is a Docker container on one Linux server, serving one trusted application and one shared corpus. M6 provides the container, persistent corpus mount, operator ingestion CLI, reverse-proxy guidance, and offline update/restart validation. Actual host provisioning, certificates, and deployment require target host details. The eventual corpus and its capacity/freshness requirements are unknown; operator-run complete-snapshot builds remain the initial update policy.
 
 Run as a non-root user. Give the query process read-only access to published corpus data; the operator's ingestion process owns writes. Keep secrets outside the image and repository. Use safe-chain for supported dependency commands in the build and development environments, pin versions, and check the built image before deployment. Do not enable multiple worker processes or replicas until the upstream quota has a coordinated or partitioned budget.
 
@@ -336,6 +398,10 @@ The first fully validated response binds the judge instance to the returned mode
 
 Default limits are three attempts, 30 seconds per attempt, and 60 seconds total for HTTP and backoff. These are initial adapter defaults, not measured production capacity. Retryable status codes are 408, 429, 500, 502, 503, 504, 524, and 529; transport failures/timeouts also retry within the same bounds. `Retry-After` accepts seconds or an HTTP date. Otherwise delays begin at 0.5 seconds and double up to 8 seconds. A retry that cannot fit the remaining deadline fails immediately. Authentication, credit, permission, malformed-request, and malformed-judgment errors are not retried. Caller cancellation propagates. Exceptions retain attempt records but omit raw upstream bodies and transport messages.
 
+This includes `SSLV3_ALERT_BAD_RECORD_MAC`, whether raised directly as `ssl.SSLError` or wrapped in an HTTPX transport error. Three attempts means the original request plus at most two retries, resending the identical serialized batch rather than restarting the whole search. The M5 service defaults to `upstream_attempts=3`, including in the example configuration, within its whole-search deadline (30 seconds in the example). A deadline, cancellation, or a lower operator-configured attempt count can stop retries earlier. Persistent TLS failures become explicit search errors. The historical pilot, transport probe, and synthetic contract check deliberately used one attempt; they do not establish the service retry policy. Failed attempts may already have been processed or billed upstream; missing usage remains unknown. Keep TLS verification enabled and use only sanitized diagnostic fields in protected logs.
+
+On 2026-11-10 the user approved an additional USD 3 for this and subsequent work, extending the previous USD 4 allowance to USD 7 total. The last reconciled accounted spend was USD 3.803452716 on 2026-11-08; this is a historical checkpoint, not a fresh balance check. Reconcile cumulative usage and set an appropriate run threshold/reserve before more paid work. The SSL retry regression checks use MockTransport only and incur no API charges.
+
 The standalone contract check is disabled by default, even if a key exists:
 
 ```bash
@@ -378,6 +444,8 @@ Record dataset, prompt, model, and dependency changes in `HISTORY.md`; update `B
 
 ## Open-source packaging
 
-The project uses the [MIT license](LICENSE), copyright 2026 Paul Baclace. Include `LICENSE` in source distributions and the Docker image, and set package metadata to MIT when the package is created. Preserve required notices for third-party dependencies and keep dataset/model source terms with downloaded artifacts. The project license does not replace those separate terms.
+The project uses the [MIT license](LICENSE), copyright 2026 Paul Baclace. M6's `pyproject.toml` declares MIT and includes `LICENSE` in source/wheel artifacts; the release image also contains it and the MIT OCI label. The source archive includes tests, fixtures, configuration examples, and operations/reference documents; the installed wheel contains only project modules and package/license metadata. Runtime dependencies retain their installed license metadata, and dataset/model source terms stay with separately downloaded artifacts. The project license does not replace those separate terms. Neither package nor image has been published to a registry.
 
 Release artifacts should contain code, tests, configuration examples without secrets, and deployment instructions. Fetch datasets/model weights separately; exclude credentials, local corpora, and private query traces. Document that the Jev integration uses the operator's OpenRouter account. No public repository, release, or deployed service has been created by this planning task.
+
+The first-public-preview tasks are tracked in `BACKLOG.md`: complete M6, provide a descriptive README and clean-checkout quickstart with a small synthetic corpus, verify license/artifact contents, review repository history and any hosted build logs/artifacts for sensitive material, and provide an automated offline test check. Existing `.gitignore` rules protect local working files but do not establish that history is safe to publish. Document the unresolved TLS origin and unmeasured production capacity as preview limitations. The optional SciFact experiment and broader benchmark claims can follow publication. Changing repository visibility requires a separate explicit instruction.

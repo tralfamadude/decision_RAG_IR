@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!requirements.txt
+!README.md
+!LICENSE
+!decisionrag/
+!decisionrag/*.py
+!examples/
+!examples/*.jsonl
+!tests/
+!tests/*.py
+!service-config.example.json

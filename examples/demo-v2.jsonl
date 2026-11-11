@@ -1,0 +1,2 @@
+{"source_id":"membership","title":"Membership cards","source_locator":"example://membership","passages":[{"source_id":"replacement","text":"Use the online replacement form.\nBring your membership number.","source_locator":"example://membership#replacement","section_path":["Replacement"]}]}
+{"source_id":"appointments","title":"Visitor appointments","source_locator":"example://appointments","passages":[{"source_id":"booking","text":"Book visitor appointments one working day ahead.","source_locator":"example://appointments#booking","section_path":["Booking"]}]}

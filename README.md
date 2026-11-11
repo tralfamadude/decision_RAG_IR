@@ -2,6 +2,6 @@
 
 An implementation of [https://arxiv.org/abs/2610.35868v1] 
 
-The shared retrieval core, benchmark tooling, and authenticated HTTP service are implemented. See [operations](OPERATIONS.md#running-the-m5-search-service) for setup and [the backlog](BACKLOG.md) for remaining ingestion/container work. Start the configured service with `python -m decisionrag.service --config service-config.json`; `.env.example` and `service-config.example.json` contain credential-free templates.
+The shared retrieval core, benchmark tooling, authenticated HTTP service, operator ingestion CLI, and Docker packaging are implemented. See [operations](OPERATIONS.md) for setup, the [clean-checkout test sequence](docs/CLEAN_CHECKOUT.md), and [the backlog](BACKLOG.md) for public-preview work. Start the configured service with `python -m decisionrag.service --config service-config.json`; `.env.example` and `service-config.example.json` contain credential-free templates.
 
 The included `2610.35868v1.pdf` is the authors' CC BY 4.0 research paper; see [research references](docs/references/README.md) for attribution. The `example_jev_usage*.json` files are supplied MultiDoc2Dial request/score examples, not configuration files. Their dataset content retains the [upstream Apache-2.0 terms](docs/references/licenses/multidoc2dial-LICENSE).

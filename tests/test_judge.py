@@ -105,6 +105,46 @@ class JudgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.attempts[1].request_bytes, len(self.requests[1].content))
         self.assertIsNotNone(result.attempts[1].elapsed_seconds)
 
+    async def test_bad_record_mac_retries_raw_and_httpx_wrapped_ssl_errors(self):
+        """Recover the observed TLS alert without changing request bytes or losing failed billing uncertainty."""
+        for wrapped in (False, True):
+            with self.subTest(wrapped=wrapped):
+                self.requests.clear()
+                for _ in range(2):
+                    failure = ssl.SSLError(1, "private transport message")
+                    failure.library, failure.reason = "SSL", "SSLV3_ALERT_BAD_RECORD_MAC"
+                    error = httpx.ReadError("private transport message") if wrapped else failure
+                    if wrapped:
+                        error.__cause__ = failure
+                    self.responses.append(error)
+                self.responses.append(httpx.Response(200, json=response_body()))
+                with patch("decisionrag.judge.sleep", new_callable=AsyncMock) as sleep:
+                    result = await self.judge().judge_binary(self.state, self.questions)
+                self.assertEqual([attempt.outcome for attempt in result.attempts],
+                                 ["transport_error", "transport_error", "success"])
+                self.assertEqual([call.args[0] for call in sleep.await_args_list], [.5, 1.])
+                self.assertEqual(len(self.requests), 3)
+                self.assertEqual(len({request.content for request in self.requests}), 1)
+                for attempt in result.attempts[:2]:
+                    self.assertEqual(attempt.transport_errors[-1].ssl_reason, "SSLV3_ALERT_BAD_RECORD_MAC")
+                    self.assertIsNone(attempt.usage)
+                self.assertEqual(result.probabilities, {"a": .9, "b": .2})
+
+    async def test_persistent_bad_record_mac_stops_after_three_total_attempts(self):
+        """A persistent TLS alert exhausts the default retry allowance rather than looping."""
+        for _ in range(3):
+            failure = ssl.SSLError(1, "private transport message")
+            failure.library, failure.reason = "SSL", "SSLV3_ALERT_BAD_RECORD_MAC"
+            self.responses.append(failure)
+        with patch("decisionrag.judge.sleep", new_callable=AsyncMock) as sleep:
+            with self.assertRaises(ProviderError) as caught:
+                await self.judge().judge_binary(self.state, self.questions)
+        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(sleep.await_count, 2)
+        self.assertEqual([attempt.outcome for attempt in caught.exception.attempts], ["transport_error"] * 3)
+        self.assertTrue(all(attempt.usage is None for attempt in caught.exception.attempts))
+        self.assertNotIn("private transport message", str(caught.exception))
+
     async def test_binary_serialization_and_shuffled_answer_mapping(self):
         self.responses.append(httpx.Response(200, json=response_body()))
         result = await self.judge().judge_binary(self.state, self.questions)

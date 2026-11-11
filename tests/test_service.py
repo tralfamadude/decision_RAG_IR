@@ -10,7 +10,7 @@ from contextlib import AsyncExitStack
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -307,6 +307,29 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(response.json()['request_id'], logs)
         for value in ('private-query', APP_KEY, UPSTREAM_KEY):
             self.assertNotIn(value, logs)
+
+    async def test_search_recovers_from_raw_and_wrapped_bad_record_mac_with_three_attempts(self):
+        """The service retries the actual failed upstream batch and returns a complete search result."""
+        requests = []
+
+        async def handle(request):
+            requests.append(request)
+            if len(requests) <= 2:
+                error = ssl.SSLError(1, 'private transport message')
+                error.library, error.reason = 'SSL', 'SSLV3_ALERT_BAD_RECORD_MAC'
+                if len(requests) == 2:
+                    raise httpx.ReadError('private transport message', request=request) from error
+                raise error
+            return await self.handle(request)
+
+        app, client = await self.open_app(replace(self.settings, upstream_attempts=3), handle)
+        with patch('decisionrag.judge.sleep', new_callable=AsyncMock) as sleep:
+            response = await self.post(client)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['results'])
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [.5, 1.])
+        self.assertEqual(len({request.content for request in requests[:3]}), 1)
+        self.assertFalse(app.state.runtime.jobs)
 
     async def test_retry_backoff_releases_the_global_upstream_permit(self):
         waiting, release = asyncio.Event(), asyncio.Event()
