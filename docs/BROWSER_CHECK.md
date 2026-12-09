@@ -6,7 +6,7 @@ The user confirmed all manual steps, including cancellation with the exact lower
 
 For a running service, open its root URL, enter the separate `APP_API_KEY`, and click **Load corpora**. Select a configured corpus, enter a query, choose 1–20 passages, and click **Search**. The OpenRouter credential stays on the server. Real-service searches consume the operator's model credits; loading the page or corpora does not call the provider.
 
-For the current disposable test server, use the localhost port reported by `docker port decisionrag-browser-check 8000/tcp` and the synthetic application key `browser-test-application-key-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`. It runs the test-image-only acceptance helper with an injected mock provider and the synthetic V1 corpus, so no API charges are incurred. Its equal mock scores test page behavior, not relevance quality.
+The current disposable test server is **http://127.0.0.1:9000/**, container `decisionrag-browser-check-9000` (inspect its mapping with `docker port decisionrag-browser-check-9000 9000/tcp`). Use the synthetic application key `browser-test-application-key-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`. It runs the test-image-only acceptance helper with an injected mock provider and the synthetic V1 corpus, so no API charges are incurred. Its equal mock scores test page behavior, not relevance quality. This replaces the earlier server on an automatically assigned host port.
 
 Check these behaviors:
 
@@ -19,3 +19,5 @@ Check these behaviors:
 7. Resize the window to a narrow/mobile width. Labels, controls, passage text, and long source details should remain readable without horizontal page scrolling.
 
 Report any unexpected behavior or browser console error text without including real credentials. Stop only the disposable test container when finished; do not stop another application or change browser tabs/profile through automation.
+
+The mock demo occupies port 9000. Before starting a real service on that port, stop only this disposable container with `docker stop --timeout 15 decisionrag-browser-check-9000`.

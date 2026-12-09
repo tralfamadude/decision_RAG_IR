@@ -15,6 +15,7 @@ Paper and dataset references reviewed on 2026-11-03; server-design references ad
 | [TypeSafe choice](https://docs.typesafe.ai/primitives/choice) | Option distributions and option limit. |
 | [IBM MultiDoc2Dial](https://github.com/IBM/multidoc2dial) | Original data/code and preprocessing entry points. |
 | [BEIR SciFact](https://huggingface.co/datasets/BeIR/scifact) | Corpus size, formats, retrieval splits, and download links. |
+| [SciFact evaluation notes](scifact-evaluation.md) | Published baseline scores, constructed-hierarchy limitations, and the planned M7 download/demo workflow. |
 | [SciFact schema](https://github.com/allenai/scifact/blob/master/doc/data.md) | Abstracts, claims, and evidence annotations. |
 | [BEIR](https://github.com/beir-cellar/beir) | Dataset archives and standard retrieval evaluation. |
 | [DAPR](https://huggingface.co/datasets/UKPLab/dapr) | Natural Questions edition, document membership, corpus sizes, and splits. |

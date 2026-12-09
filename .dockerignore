@@ -16,3 +16,4 @@
 !tests/
 !tests/*.py
 !service-config.example.json
+!service-config.scifact.example.json

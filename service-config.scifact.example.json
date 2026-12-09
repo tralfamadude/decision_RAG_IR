@@ -1,0 +1,22 @@
+{
+  "corpus_root": "corpora",
+  "policies": {
+    "scifact": {
+      "branch_budgets": [20],
+      "max_request_bytes": 64000,
+      "max_stage_candidates": 6000,
+      "max_calls": 1000,
+      "max_concurrency": 4,
+      "choice_size": 20,
+      "max_choice_request_bytes": 128000
+    }
+  },
+  "max_active_searches": 4,
+  "max_upstream_requests": 4,
+  "max_query_chars": 4000,
+  "max_body_bytes": 20000,
+  "search_timeout": 60.0,
+  "shutdown_grace": 5.0,
+  "upstream_attempts": 3,
+  "upstream_timeout": 15.0
+}

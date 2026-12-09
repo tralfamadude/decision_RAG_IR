@@ -1,4 +1,5 @@
 include Dockerfile .dockerignore service-config.example.json .env.example
+include service-config.scifact.example.json
 include OPERATIONS.md BACKLOG.md DESIGN.md HISTORY.md requirements-benchmark.txt
 recursive-include examples *.jsonl
 recursive-include decisionrag/web *.html *.js *.css

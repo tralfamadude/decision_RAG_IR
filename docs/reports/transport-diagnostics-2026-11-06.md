@@ -1,5 +1,7 @@
 # Transport diagnostics — 2026-11-06
 
+Status as of 2026-11-11: further investigation and live transport probes are deferred at the user's request. Connection reuse and existing bounded retries remain enabled. Follow-up experiments below are proposals for when this work is resumed.
+
 The new instrumentation reproduced a specific TLS failure on the client → OpenRouter connection: `ssl.SSLError`, errno `1`, library `SSL`, reason `SSLV3_ALERT_BAD_RECORD_MAC`. It occurred on a reused HTTP/1.1 connection while waiting for response headers, after the client completed writing the request. This identifies the failure mechanism for this new event; the earlier 38 M4 errors lack enough detail to assign them the same cause.
 
 ## Instrumentation
@@ -50,6 +52,35 @@ The originating defect remains unresolved. Possibilities include client TLS/conn
 The earlier pilot's 38 failed **queries** out of 650 are not a Jev availability estimate: each query spans several upstream calls and aborts on one failure. Its traces contain 6,601 successful calls, 38 confirmed transport errors, and 102 cancelled sibling batches whose transmission/completion is uncertain. The new 299/300 successes measure this short client → OpenRouter request sample, not long-term service availability or an SLA.
 
 Useful follow-up is a longer interleaved pooled/fresh comparison and a controlled comparison on the intended Linux deployment host, with the same payloads and package versions. Correlate the recorded UTC timestamp and TLS alert with remote endpoint diagnostics if available. Keep retries and duplicate-billing risks explicit when measuring recovery. No network-policy mitigation has been selected from this one event.
+
+## Follow-up trace and client-lifecycle audit — 2026-11-11
+
+Re-read the retained request records and probe/replay/service code in response to the user's connection-reuse and fork/thread-sharing hypothesis. No new live requests were sent.
+
+| Profile | In-flight requests | New TCP connections / completed TLS handshakes | MAC alerts |
+| --- | ---: | ---: | ---: |
+| Pooled sequential | 1 | 1 / 1 across 100 requests | 0 |
+| Pooled four | 4 | 4 / 4 across 100 requests | 1 |
+| Fresh four | 4 | 100 / 100 across 100 requests | 0 |
+| Fresh sequential | 1 | Not run | Unknown |
+
+The fresh arm's lack of failures is supported by a new TCP connection and completed TLS handshake for every request, rather than inferred only from `max_keepalive_connections=0`. That arm still shared one AsyncClient across its tasks; fresh sockets and fresh client instances are different conditions. The exact combination of one in-flight request and no connection reuse was not tested. The earlier 38 pilot failures lack enough instrumentation to classify their connection lifecycle or assign the captured alert to all of them.
+
+The inspected probe schedules HTTP requests as asyncio tasks on one event loop, including in the four-in-flight profiles. Four concurrent requests does not mean four TLS-I/O worker threads. There is no application fork/thread-executor path sharing the client in the probe, recovery replay, or retrieval code. The service constructs its client inside worker lifespan and starts one Uvicorn worker. This review finds no evidence for an inherited open client socket or cross-thread client misuse; it does not identify remote endpoint internals or exclude a transport/library defect. Python documents [event-loop task execution](https://docs.python.org/3.12/library/asyncio-dev.html#concurrency-and-multithreading), and HTTPX supports [sharing AsyncClient between tasks](https://www.python-httpx.org/api/#asyncclient).
+
+The one additional failed recovery attempt recorded `connection.connect_tcp.started` followed by `connection.connect_tcp.failed`, with HTTPX/HTTPcore ConnectError and no SSL reason or TLS-start event. That failure is not another observed MAC alert.
+
+The next useful experiment is the missing fresh/sequential arm followed by an interleaved repeat of all four concurrency/reuse combinations, retaining existing request hashes and recording process/thread and connection-lifecycle identifiers without credentials or payloads. Reconcile billing and set a run reserve before sending paid probes. A longer controlled sample is needed before selecting a pooling policy; these results make reuse a plausible lead, not an established cause.
+
+## Reuse and throughput policy — 2026-11-11
+
+The user prefers retaining connection reuse for throughput. The service already does so, with bounded retries. The pooled-four probe capped the pool at four connections and created four TCP/TLS connections across its 100 requests. HTTPcore's HTTP/1.1 connection claims its ACTIVE state under a lock, preventing intentional concurrent exchanges on one socket. The probe submitted waves of four and waited for each wave to complete; it was not a continuously saturated throughput benchmark.
+
+A received MAC alert reports failure at the TLS peer's record-decryption/authentication step. A possible alternative to client-side state misuse is incorrect read-key/record-sequence state at the remote TLS terminator; the alert alone cannot identify which side's implementation caused the mismatch. This is a hypothesis, not a diagnosed server defect. TLS record protection depends on the expected per-connection cryptographic state, as described in [RFC 8446 Sections 5.2–5.3](https://datatracker.ietf.org/doc/html/rfc8446#section-5.2).
+
+For the captured response-header failure, pinned HTTPcore 1.0.9 runs exception cleanup and closes the incomplete HTTP/1.1 connection; its pool removes closed connections when assigning requests. Other healthy connections remain available. Our adapter retries the failed judgment request within its attempt/deadline limits, releasing the service's upstream permit during backoff. The policy is failed-connection replacement/request retry, not process restart. See the pinned [HTTP/1.1 implementation](https://github.com/encode/httpcore/blob/1.0.9/httpcore/_async/http11.py) and [pool implementation](https://github.com/encode/httpcore/blob/1.0.9/httpcore/_async/connection_pool.py).
+
+Occasional reconnects/retries can plausibly cost less than establishing TLS for every request. The probe disabled retries and performed billing reconciliation between some waves, so it does not establish retry-inclusive service throughput or a long-term 1% failure probability. A follow-up comparison should measure successful searches per second, p50/p95/p99 latency including backoff/reconnects, and cost per successful search while preserving pooling as the normal service configuration.
 
 ## Cost and retained evidence
 

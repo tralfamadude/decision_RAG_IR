@@ -1,0 +1,27 @@
+{
+  "dataset": "BEIR SciFact",
+  "url": "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip",
+  "archive_sha256": "536e14446a0ba56ed1398ab1055f39fe852686ecad24a6306c80c490fa8e0165",
+  "upstream_md5": "5f7d1de60b170fc8027bb7898e2efca1",
+  "archive_bytes": 2816079,
+  "downloaded_at_utc": "2026-11-11T23:05:06.842001+00:00",
+  "counts": {
+    "corpus": 5183,
+    "queries": 1109,
+    "train": 809,
+    "test": 300,
+    "train_labels": 919,
+    "test_labels": 339
+  },
+  "upstream_dataset": "https://github.com/allenai/scifact",
+  "beir_listing": "https://github.com/beir-cellar/beir#beers-available-datasets",
+  "license_notice": "https://github.com/allenai/scifact/blob/master/LICENSE.md",
+  "terms": {
+    "claims_and_annotations": "CC-BY-4.0 per original authors",
+    "abstracts": "ODC-By-1.0 per original authors",
+    "beir_card_metadata": "CC-BY-SA-4.0; distinct from the original authors component terms"
+  },
+  "archive_contains_license": false,
+  "test_split": "BEIR test: original SciFact public development claims",
+  "preparation": "Exact BEIR abstract text and IDs; corpus-only E5 clustering; labels excluded from retrieval inputs"
+}

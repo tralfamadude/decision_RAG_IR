@@ -119,3 +119,27 @@ class IngestCLITests(unittest.TestCase):
             cwd=self.temp.name, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['document_count'], 2)
+
+
+class SciFactCLITests(unittest.TestCase):
+    """Dataset acquisition is explicit and does not load inference credentials."""
+
+    def test_scifact_download_dispatches_without_loading_credentials_or_optional_models(self):
+        output = io.StringIO()
+        with patch('decisionrag.scifact.download_archive', return_value={'sha256': 'fixture'}) as download, \
+             patch('decisionrag.config.load_api_key', side_effect=AssertionError('No credentials for downloads')), \
+             redirect_stdout(output):
+            status = main(['scifact', 'download', '--archive', '/tmp/scifact-fixture.zip'])
+        self.assertEqual(status, 0)
+        download.assert_called_once_with(Path('/tmp/scifact-fixture.zip'))
+        self.assertEqual(json.loads(output.getvalue()), {'sha256': 'fixture'})
+
+    def test_scifact_preparation_errors_identify_operator_paths_without_a_traceback(self):
+        with patch('decisionrag.scifact.prepare', side_effect=ValueError('invalid fixture')), \
+             self.assertLogs('decisionrag.scifact', level='ERROR') as logs:
+            status = main(['scifact', 'prepare', '--archive', '/tmp/scifact.zip', '--model-path', '/tmp/e5',
+                           '--output', '/tmp/new-m7-run', '--corpus-root', '/tmp/corpora'])
+        self.assertEqual(status, 1)
+        self.assertIn('/tmp/scifact.zip', logs.output[0])
+        self.assertIn('/tmp/e5', logs.output[0])
+        self.assertNotIn('invalid fixture', logs.output[0])

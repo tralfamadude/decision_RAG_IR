@@ -361,7 +361,7 @@ def main(argv=None):
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--env-file', type=Path, default=Path('.env'))
     parser.add_argument('--host', default='127.0.0.1')
-    parser.add_argument('--port', type=int, default=8000)
+    parser.add_argument('--port', type=int, default=9000)
     args = parser.parse_args(argv)
     log_config = {'version': 1, 'disable_existing_loggers': False,
                   'formatters': {'utc': {'()': UTCFormatter, 'format': '%(asctime)s %(levelname)s %(name)s %(message)s'}},

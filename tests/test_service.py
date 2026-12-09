@@ -516,6 +516,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(main(['--config', 'fixture.json', '--env-file', 'fixture.env']), 0)
         load.assert_called_once_with(Path('fixture.json'), Path('fixture.env'))
         self.assertEqual(run.call_args.kwargs['workers'], 1)
+        self.assertEqual(run.call_args.kwargs['port'], 9000)
         self.assertFalse(run.call_args.kwargs['access_log'])
         self.assertEqual(run.call_args.kwargs['timeout_graceful_shutdown'], self.settings.shutdown_grace)
 

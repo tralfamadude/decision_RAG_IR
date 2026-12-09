@@ -1,6 +1,8 @@
 # Operations
 
-Status: M1–M6 implemented, revised 2026-11-10. M6 adds the operator ingestion CLI, MIT package metadata, and Docker packaging. Validation includes real HTTP listeners and process restarts inside the non-root Linux/arm64 test image, with a mocked provider and external networking disabled. The release image also reopens an updated persistent corpus through a read-only bind mount in a new container. An external Linux server, reverse-proxy TLS termination, production capacity, and the upstream TLS origin remain unvalidated. The original pilot and separate recovered/E5 comparison remain in [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md); M5/M6 checks incur no API charges. Next: public-preview README/CI/history review and the user's [fresh-session checkout verification](docs/CLEAN_CHECKOUT.md).
+Updated: 2026-11-13. M7 adds verified SciFact downloads, offline hierarchy/baseline preparation, a browser configuration, and a completed all-300-claim Jev comparison; see [the report](docs/reports/m7-scifact-2026-11-11.md). The extension used USD 19.31 of the additional USD 23 allowance. Total M7 charges are USD 23.27, conservatively USD 23.43 including uncertain-attempt reserves.
+
+Status: M1–M6 implemented, revised 2026-11-10. M6 adds the operator ingestion CLI, MIT package metadata, and Docker packaging. Validation includes real HTTP listeners and process restarts inside the non-root Linux/arm64 test image, with a mocked provider and external networking disabled. The release image also reopens an updated persistent corpus through a read-only bind mount in a new container. An external Linux server, reverse-proxy TLS termination, production capacity, and the upstream TLS origin remain unvalidated. The original pilot and separate recovered/E5 comparison remain in [the recovery/baseline report](docs/reports/m4-recovery-and-baselines-2026-11-08.md); M5/M6 checks incur no API charges. The [README quickstart](README.md#quickstart) provides the short onboarding path, selected diagrams, costs, and evaluation summary; this document contains detailed maintenance instructions. The service defaults to port 9000. Next: offline CI/history review and the user's [fresh-session checkout verification](docs/CLEAN_CHECKOUT.md).
 
 ## Development environment
 
@@ -29,7 +31,7 @@ conda activate decision_RAG_IR
 python -m unittest discover -s tests -v
 ```
 
-The project tests use mocked HTTP and do not read the real `.env` or consume API credits. Red runs precede each implementation. The current suite discovers 142 tests; two real-socket/process tests run only in the opt-in Linux test image, and three optional tensor tests skip when PyTorch is absent. Host validation passed 140 tests with two container-only skips; Linux container validation passed 139 with three tensor-only skips. `requirements.txt` pins HTTPX/dotenv plus FastAPI, Uvicorn, and their resolved runtime dependencies. Safe Chain installs run outside the sandbox in `decision_RAG_IR`; host tests run inside the sandbox. E5's optional model dependencies remain in `requirements-benchmark.txt` and are unnecessary for serving search.
+The project tests use mocked HTTP and do not read the real `.env` or consume API credits. Red runs precede each implementation. The current suite discovers 167 tests; two real-socket/process tests run only in the opt-in Linux test image, and five optional tensor/clustering tests skip when their dependencies are absent. Host validation passed 165 tests with two container-only skips; Linux container validation passed 162 with five optional tensor/clustering skips. `requirements.txt` pins HTTPX/dotenv plus FastAPI, Uvicorn, and their resolved runtime dependencies. Safe Chain installs run outside the sandbox in `decision_RAG_IR`; host tests run inside the sandbox. E5's optional model dependencies remain in `requirements-benchmark.txt` and are unnecessary for serving search.
 
 Use Safe Chain for supported dependency installation commands and in the application Docker build. `safe-chain --help` confirms that this installation configures wrappers; it is not a generic `safe-chain <arbitrary command>` runner. Record exact package versions and model revisions in manifests.
 
@@ -40,6 +42,8 @@ Write UTF-8 files with LF line endings. Keep code changes unstaged and uncommitt
 Download the selected upstream dataset archives with HTTPS; record their source revision, retrieval date, checksum, and attribution. Inspect source preprocessing scripts before porting only the required data logic. Do not run an archived project's environment installation as part of loading its data.
 
 Artifact directories are `data/raw/`, `corpora/<corpus_id>/revisions/<revision_id>/`, and `runs/<run_id>/`. Each published revision contains `corpus.sqlite3` and `manifest.json`; `corpora/<corpus_id>/ACTIVE` names the selected revision. These local data directories are ignored by Git. Preserve original archives and evidence IDs. Validate all benchmark relevance-label IDs against the prepared corpus before spending on inference.
+
+SciFact has explicit `decisionrag scifact download` and `decisionrag scifact prepare` commands. Its archive, prepared corpus, and embeddings are downloaded/generated separately rather than committed or bundled in release images. See [the SciFact demo sequence](docs/SCIFACT.md) for optional dependencies, model download, preparation, browser configuration, and billed evaluation commands. The synthetic quickstart remains usable without a dataset download.
 
 The normalized JSONL import contract is one document object per line, encoded as UTF-8. Required fields are `source_id`, `title`, `source_locator`, and a nonempty ordered `passages` list. Each passage requires `source_id`, exact `text`, `source_locator`, and a `section_path` list of strings (which may be empty). Document IDs and evidence IDs must each be unique within the corpus. Identical text under different evidence IDs stays distinct. Blank lines are ignored; an empty file creates an empty corpus. Source locators are stored as metadata and are never fetched.
 
@@ -96,6 +100,14 @@ decisionrag ingest --input examples/demo-v2.jsonl --corpus-root corpora --corpus
 ```
 
 Existing searches retain their original revision; new searches see the activated revision without a service restart. Failure before activation preserves the previous corpus. A final directory-sync failure after activation can leave durability uncertain: inspect `ACTIVE` before retrying. Old revisions and failed-build artifacts are retained; the command never prunes, rolls back, or edits published revisions. Ingestion validates hierarchy/provenance but does not guarantee provider token fit; evidence is never truncated. The JSONL fixtures are original synthetic MIT project examples, separate from the supplied public-dataset Jev request/score examples. Follow [the clean-checkout sequence](docs/CLEAN_CHECKOUT.md) in the user's fresh session.
+
+## SciFact download, preparation, and browser demo
+
+Follow [docs/SCIFACT.md](docs/SCIFACT.md) for the complete sequence. The download verifies the fixed official BEIR archive SHA-256, preserves adjacent source/notice files, and reuses only a valid existing file. Preparation executes no downloaded code, validates every benchmark ID/qrel, builds a corpus-only E5 hierarchy, and publishes service snapshots. It requires optional `requirements-benchmark.txt` dependencies and the pinned local E5 safetensors; serving a prepared corpus does not.
+
+Use `service-config.scifact.example.json` to serve the `scifact` snapshot on the ordinary port 9000. This configuration keeps 20 of 50 clusters and choice-reranks twenty abstracts. Download/preparation make no paid calls; searches use the operator's Jev/OpenRouter account. The ten-claim development sample averaged about USD 0.071/search. The browser service does not enforce the separate benchmark dollar cap.
+
+The opt-in `python -m decisionrag.scifact_eval --live` runner records frozen inputs, pruning/attempt traces, paired query intervals, cumulative billing, and shared in-flight/unknown-charge reserves. Keep one such process active per budget directory. The seeded test order permits a budget-limited prefix to extend to all 300 claims without retuning. See [the M7 report](docs/reports/m7-scifact-2026-11-11.md) for actual populations and remaining work; do not compare a partial Jev run against full-test baseline aggregates.
 
 ## Binary retrieval from a source checkout
 
@@ -263,13 +275,13 @@ After publishing the configured corpus and filling in the private credentials, s
 python -m decisionrag.service --config service-config.json --env-file .env
 ```
 
-The default listener is `127.0.0.1:8000`; `--host` and `--port` allow explicit binding changes. The entry point uses one Uvicorn worker. Put a publicly reachable service behind an HTTPS reverse proxy and apply appropriate connection/request limits there; application admission bounds searches, not all TCP connections. These shared limits are process-local. Do not launch multiple workers/replicas until provider quotas are coordinated. OpenRouter key limits remain the billing backstop; query/call/concurrency bounds are not a dollar cap.
+The default listener is `127.0.0.1:9000`; `--host` and `--port` allow explicit binding changes. The entry point uses one Uvicorn worker. Put a publicly reachable service behind an HTTPS reverse proxy and apply appropriate connection/request limits there; application admission bounds searches, not all TCP connections. These shared limits are process-local. Do not launch multiple workers/replicas until provider quotas are coordinated. OpenRouter key limits remain the billing backstop; query/call/concurrency bounds are not a dollar cap.
 
 Health checks are local and free of provider calls:
 
 ```bash
-curl http://127.0.0.1:8000/health/live
-curl http://127.0.0.1:8000/health/ready
+curl http://127.0.0.1:9000/health/live
+curl http://127.0.0.1:9000/health/ready
 ```
 
 Liveness returns 200 while the process is running. Readiness returns 200 only while accepting searches with available validated snapshots; otherwise 503. Missing/corrupt active corpus files produce an actionable operator log naming the failed path. Readiness exposes no corpus names, filesystem paths, credentials, or provider state. It can remain ready during a provider outage; observe provider failure logs separately.
@@ -289,7 +301,7 @@ import json
 import httpx
 
 key = getpass.getpass("Application API key: ")
-response = httpx.post("http://127.0.0.1:8000/v1/search",
+response = httpx.post("http://127.0.0.1:9000/v1/search",
                       headers={"Authorization": "Bearer " + key},
                       json={"corpus_id": "demo", "query": "How do I replace my membership card?", "top_k": 10},
                       timeout=40)
@@ -310,7 +322,7 @@ M5 validation uses HTTPX ASGI requests and injected provider MockTransport, cove
 
 ## Browser search page
 
-After starting the service, open `http://127.0.0.1:8000/` in your own browser (or the HTTPS service URL). Enter the separate `APP_API_KEY`, click **Load corpora**, choose a corpus, enter a query, select 1–20 passages, and click **Search**. **Cancel search** aborts an in-flight request. Results show exact passage text, section/source details, corpus revision, and request ID. The page uses the existing authenticated search API; real searches incur provider charges. Page/asset loads and authenticated `GET /v1/corpora` discovery make no provider calls.
+After starting the service, open `http://127.0.0.1:9000/` in your own browser (or the HTTPS service URL). Enter the separate `APP_API_KEY`, click **Load corpora**, choose a corpus, enter a query, select 1–20 passages, and click **Search**. **Cancel search** aborts an in-flight request. Results show exact passage text, section/source details, corpus revision, and request ID. The page uses the existing authenticated search API; real searches incur provider charges. Page/asset loads and authenticated `GET /v1/corpora` discovery make no provider calls.
 
 The page never receives the OpenRouter key and does not save the application key to browser storage, cookies, or URLs. **Clear key** and page navigation clear credentials/visible results. Corpus discovery uses the same authentication/lifecycle boundary as search and reveals only permitted IDs and the query length limit. Packaged local assets need no Node runtime, CDN, or frontend build. OWASP XSS/information-disclosure controls include text-only rendering of evidence/metadata, HTTP(S)-only source links, a restrictive Content Security Policy, frame denial, no-referrer/no-store headers, and an explicit asset whitelist. Browser interactions should be checked manually using [the browser sequence](docs/BROWSER_CHECK.md); do not launch/control Chrome in this session.
 
@@ -345,7 +357,7 @@ Ensure UID 10001 can read/traverse published corpus files and configuration; onl
 docker run --detach --name decisionrag --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,noexec,nosuid,size=64m --stop-timeout 15 \
-  --env-file .env --publish 127.0.0.1:8000:8000 \
+  --env-file .env --publish 127.0.0.1:9000:9000 \
   --mount "type=bind,src=$PWD/corpora,dst=/app/corpora,readonly" \
   --mount "type=bind,src=$PWD/service-config.json,dst=/app/service-config.json,readonly" \
   decision-rag-ir:local
@@ -353,7 +365,7 @@ docker run --detach --name decisionrag --restart unless-stopped \
 
 Real searches need outbound HTTPS to OpenRouter; do not disable networking on the real service. Health/authentication rejection incur no provider calls. The Docker healthcheck probes local readiness, which can remain healthy during provider outages. Mount the entire corpus directory rather than `ACTIVE` so atomic replacement stays visible. A restart/new container with the same directory retains the active snapshot; the read-only service sees operator publications without restarting. Preserve old/in-use revisions. Stop/restart only your own container, allowing at least twice the configured `shutdown_grace` plus cleanup margin; the example's 15 seconds covers its five-second grace. See [Docker bind-mount semantics](https://docs.docker.com/engine/storage/bind-mounts/).
 
-On a public host, terminate HTTPS at the host reverse proxy and forward to the loopback publication. An Nginx `server` block can use `listen 443 ssl`, the operator's real certificate/key paths, `ssl_protocols TLSv1.2 TLSv1.3`, and `location / { proxy_pass http://127.0.0.1:8000; proxy_http_version 1.1; proxy_read_timeout 35s; proxy_next_upstream off; proxy_request_buffering off; }`. Preserve Authorization; avoid logging headers or bodies. Set body/connection limits appropriate to the application. Keep proxy timeouts above the search deadline and avoid automatic whole-search retries that can duplicate paid work. This is integration guidance, not a deployed/tested proxy configuration. Hostname/certificates and traffic targets remain operator decisions. See [Nginx proxy directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) and [TLS directives](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
+On a public host, terminate HTTPS at the host reverse proxy and forward to the loopback publication. An Nginx `server` block can use `listen 443 ssl`, the operator's real certificate/key paths, `ssl_protocols TLSv1.2 TLSv1.3`, and `location / { proxy_pass http://127.0.0.1:9000; proxy_http_version 1.1; proxy_read_timeout 35s; proxy_next_upstream off; proxy_request_buffering off; }`. Preserve Authorization; avoid logging headers or bodies. Set body/connection limits appropriate to the application. Keep proxy timeouts above the search deadline and avoid automatic whole-search retries that can duplicate paid work. This is integration guidance, not a deployed/tested proxy configuration. Hostname/certificates and traffic targets remain operator decisions. See [Nginx proxy directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) and [TLS directives](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
 
 OWASP risks include information disclosure, supply-chain failures, and broken access control. These controls exclude secrets/private artifacts, protect dependency installs, and restrict the non-root reader to authenticated configured corpora and read-only storage. They do not replace the Git-history/hosted-artifact publication review or establish provider reliability, token capacity, or production throughput.
 

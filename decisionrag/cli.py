@@ -1,4 +1,4 @@
-"""Publish complete normalized JSONL snapshots without credentials or inference."""
+"""Publish normalized snapshots and prepare downloadable benchmark corpora."""
 import argparse
 import hashlib
 import io
@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .ingest import NORMALIZATION_VERSION, import_jsonl
 from .store import publish_corpus
+from . import scifact
 
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,10 @@ def main(argv=None):
     ingest.add_argument('--input', type=Path, required=True)
     ingest.add_argument('--corpus-root', type=Path, required=True)
     ingest.add_argument('--corpus-id', required=True)
+    scifact.add_arguments(commands.add_parser('scifact', help='Download or prepare the SciFact benchmark'))
     args = parser.parse_args(argv)
+    if args.command == 'scifact':
+        return scifact.execute(args)
     try:
         content = args.input.read_bytes()
         prepared = import_jsonl(io.StringIO(content.decode('utf-8')))

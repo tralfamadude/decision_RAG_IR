@@ -40,11 +40,11 @@ LABEL org.opencontainers.image.title="decision_RAG_IR" org.opencontainers.image.
 RUN useradd --uid 10001 --create-home app
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
-COPY LICENSE README.md service-config.example.json ./
+COPY LICENSE README.md service-config.example.json service-config.scifact.example.json ./
 COPY examples/ ./examples/
 USER 10001:10001
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+EXPOSE 9000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health/ready', timeout=2).close()"]
 ENTRYPOINT ["python", "-m", "decisionrag.service"]
 CMD ["--config", "/app/service-config.json", "--host", "0.0.0.0"]
 
