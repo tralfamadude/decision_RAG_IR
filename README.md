@@ -1,14 +1,14 @@
 # decision_RAG_IR
 
-**Requires Jev via OpenRouter, using your own OpenRouter account and API key.** This independent Python implementation of **DecisionRAG** searches a document hierarchy and returns ranked original passages with source details. Use the included browser page or its authenticated HTTP API.
-
-The paper reports **more accurate retrieval and faster queries than the tested dense-retrieval + Qwen3-Reranker-8B pipeline**: a **13.8 percentage-point Recall@1 gain on MultiDoc2Dial**, and median retrieval times of **0.68–1.76 seconds**, versus **3.3–14.3 seconds** for that baseline across four datasets. These are the authors' measurements under their serving configurations; see [Tables 2 and 5](https://arxiv.org/html/2610.35868v1#S5). This implementation's pilot results appear below.
-
 [Quickstart](#quickstart) · [API](#using-the-api) · [Retrieval results](#retrieval-results)
 
 ## The paper and the retrieval method
 
-[**Retriever-Free Retrieval: Navigating Documents with Decision Models**](https://arxiv.org/abs/2610.35868v1), by Chao Wan, Paul Jünger, Beixi Du, Bodong Liu, Navaneetha Krishnan, and Kilian Q. Weinberger (2026), introduces DecisionRAG. It uses decision probabilities to navigate a corpus tree, avoiding generated navigation text and the need for a conventional first-stage retriever.
+[**Retriever-Free Retrieval: Navigating Documents with Decision Models**](https://arxiv.org/abs/2610.35868v1), by Chao Wan, Paul Jünger, Beixi Du, Bodong Liu, Navaneetha Krishnan, and Kilian Q. Weinberger (2026), introduces DecisionRAG. It uses decision probabilities to navigate a corpus tree, avoiding generated navigation text and the need for a conventional first-stage retriever. Recall performance is better than RAG, BM25, or combinations of both.  
+
+**Requires Jev via OpenRouter, using your own OpenRouter account and API key.** This independent Python implementation of **DecisionRAG** searches a document hierarchy and returns ranked original passages with source details. Use the included browser page or its authenticated HTTP API.
+
+The paper reports **more accurate retrieval and faster queries than the tested dense-retrieval + Qwen3-Reranker-8B pipeline**: a **13.8 percentage-point Recall@1 gain on MultiDoc2Dial**, and median retrieval times of **0.68–1.76 seconds**, versus **3.3–14.3 seconds** for that baseline across four datasets. These are the authors' measurements under their serving configurations; see [Tables 2 and 5](https://arxiv.org/html/2610.35868v1#S5). This implementation's pilot results appear below.
 
 The method works from broad descriptions down to evidence:
 
